@@ -10,14 +10,7 @@ dotenv.config()
 const app = express()
 const PORT = process.env.PORT || 3002
 
-app.use(cors({
-  origin: (origin, cb) => {
-    const allowed = [process.env.ADMIN_URL, 'http://localhost:5174'].filter(Boolean)
-    if (!origin || allowed.includes(origin)) cb(null, true)
-    else cb(new Error('Not allowed by CORS'))
-  },
-  credentials: true,
-}))
+app.use(cors({ credentials: true }))
 app.use(express.json())
 
 // ── Auth middleware ───────────────────────────────────────
@@ -276,12 +269,10 @@ async function migrateDB() {
 if (process.env.NODE_ENV !== 'production') {
   app.listen(PORT, async () => {
     await migrateDB()
-    await seedAdmin()
     console.log(`✅ Admin API running at http://localhost:${PORT}`)
   })
 } else {
   migrateDB()
-  seedAdmin()
 }
 
 export default app
