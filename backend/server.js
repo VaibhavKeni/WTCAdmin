@@ -150,6 +150,14 @@ app.post('/api/weddings', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
+app.get('/api/weddings/:slug', authMiddleware, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM weddings WHERE slug=?', [req.params.slug])
+    if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
+    res.json({ status: 'success', data: rows[0] })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
 app.put('/api/weddings/:id', authMiddleware, async (req, res) => {
   const { slug, names, location, event_date, cover, photos, drive_folder_link } = req.body
   try {
@@ -188,6 +196,14 @@ app.post('/api/couple-shoots', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
+app.get('/api/couple-shoots/:slug', authMiddleware, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM couple_shoots WHERE slug=?', [req.params.slug])
+    if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
+    res.json({ status: 'success', data: rows[0] })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
 app.put('/api/couple-shoots/:id', authMiddleware, async (req, res) => {
   const { slug, names, location, event_date, cover, photos, drive_folder_link } = req.body
   try {
@@ -223,6 +239,14 @@ app.post('/api/wedding-films', authMiddleware, async (req, res) => {
       [slug, names, location || null, event_date || null, cover || null, duration || null, films ? JSON.stringify(films) : null, photos ? JSON.stringify(photos) : null, drive_folder_link || null]
     )
     res.status(201).json({ status: 'success', id: result.insertId })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.get('/api/wedding-films/:slug', authMiddleware, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM wedding_films WHERE slug=?', [req.params.slug])
+    if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
+    res.json({ status: 'success', data: rows[0] })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
