@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { Mail, MessageSquare, Heart, Camera, Film, Settings, LogOut } from 'lucide-react'
 import './AdminDashboard.css'
 
 function LazyImg({ src, alt, className, style }) {
@@ -533,12 +534,12 @@ export default function AdminDashboard() {
   }
 
   const tabs = [
-    { key: 'enquiries', label: '📩 Enquiries', count: enquiries.length },
-    { key: 'testimonials', label: '💬 Testimonials', count: testimonials.length },
-    { key: 'weddings', label: '💍 Weddings', count: weddings.length },
-    { key: 'couple-shoots', label: '📸 Couple Shoots', count: coupleShots.length },
-    { key: 'wedding-films', label: '🎬 Wedding Films', count: weddingFilms.length },
-    { key: 'settings', label: '⚙️ Settings', count: null },
+    { key: 'enquiries',     label: 'Enquiries',     icon: Mail,           count: enquiries.length },
+    { key: 'testimonials',  label: 'Testimonials',  icon: MessageSquare,  count: testimonials.length },
+    { key: 'weddings',      label: 'Weddings',      icon: Heart,          count: weddings.length },
+    { key: 'couple-shoots', label: 'Couple Shoots', icon: Camera,         count: coupleShots.length },
+    { key: 'wedding-films', label: 'Wedding Films', icon: Film,           count: weddingFilms.length },
+    { key: 'settings',      label: 'Settings',      icon: Settings,       count: null },
   ]
 
   const tabLabels = { enquiries: 'Enquiries', testimonials: 'Testimonials', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', settings: 'Settings' }
@@ -546,23 +547,38 @@ export default function AdminDashboard() {
   return (
     <div className="admin-dash">
       <aside className="admin-sidebar">
-        <div className="sidebar-brand"><h2>WTS</h2><span>Admin</span></div>
+        <div className="sidebar-brand">
+          <img src="/Logo/05. Texture Studios Logo - Black PNG.png" alt="Texture Studios" className="sidebar-brand-logo" />
+          <span>Admin Portal</span>
+        </div>
         <nav className="sidebar-nav">
           {tabs.map(t => (
             <button key={t.key} className={activeTab === t.key ? 'active' : ''}
               onClick={() => { setTab(t.key); setShowForm(false); setEditItem(null) }}>
-              {t.label} <span className="badge">{t.count}</span>
+              <t.icon size={16} strokeWidth={1.75} />
+              <span>{t.label}</span>
+              {t.count !== null && <span className="badge">{t.count}</span>}
             </button>
           ))}
         </nav>
-        <button className="sidebar-logout" onClick={logout}>🚪 Logout</button>
+        <button className="sidebar-logout" onClick={logout}>
+          <LogOut size={16} strokeWidth={1.75} /> Logout
+        </button>
       </aside>
 
       <main className="admin-main">
         <header className="admin-header">
-          <div>
+          <div className="admin-header-left">
             <h1>{tabLabels[activeTab]}</h1>
-            <p>Welcome back, <strong>{admin?.username}</strong></p>
+          </div>
+          <div className="admin-header-right">
+            <div className="admin-header-user">
+              <div className="admin-header-avatar">{admin?.username?.slice(0,2).toUpperCase()}</div>
+              <div className="admin-header-user-info">
+                <span className="admin-header-user-name">{admin?.username}</span>
+                <span className="admin-header-user-role">Administrator</span>
+              </div>
+            </div>
           </div>
         </header>
 

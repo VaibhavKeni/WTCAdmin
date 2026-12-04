@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Mail, MessageSquare, Heart, Camera, Film } from 'lucide-react'
 import '../AdminDashboard.css'
 import './AdminDashboardHome.css'
 
@@ -34,11 +35,11 @@ export default function AdminDashboardHome() {
   if (loading) return <div className="admin-loading"><div className="spinner-gold" /></div>
 
   const stats = [
-    { label: 'Enquiries', count: enquiries.length, icon: '📩', path: '/dashboard/enquiries', color: '#b8892a' },
-    { label: 'Testimonials', count: testimonials.length, icon: '💬', path: '/dashboard/testimonials', color: '#7a6a52' },
-    { label: 'Weddings', count: weddings.length, icon: '💍', path: '/dashboard/weddings', color: '#b8892a' },
-    { label: 'Couple Shoots', count: coupleShots.length, icon: '📸', path: '/dashboard/couple-shoots', color: '#7a6a52' },
-    { label: 'Wedding Films', count: weddingFilms.length, icon: '🎬', path: '/dashboard/wedding-films', color: '#b8892a' },
+    { label: 'Enquiries',     count: enquiries.length,    icon: Mail,           path: '/dashboard/enquiries' },
+    { label: 'Testimonials',  count: testimonials.length, icon: MessageSquare,  path: '/dashboard/testimonials' },
+    { label: 'Weddings',      count: weddings.length,     icon: Heart,          path: '/dashboard/weddings' },
+    { label: 'Couple Shoots', count: coupleShots.length,  icon: Camera,         path: '/dashboard/couple-shoots' },
+    { label: 'Wedding Films', count: weddingFilms.length, icon: Film,           path: '/dashboard/wedding-films' },
   ]
 
   return (
@@ -46,7 +47,7 @@ export default function AdminDashboardHome() {
       <div className="dash-stats">
         {stats.map(s => (
           <div key={s.label} className="stat-card" onClick={() => navigate(s.path)}>
-            <span className="stat-icon">{s.icon}</span>
+            <div className="stat-icon"><s.icon size={22} strokeWidth={1.5} /></div>
             <div className="stat-info">
               <span className="stat-count">{s.count}</span>
               <span className="stat-label">{s.label}</span>
@@ -57,7 +58,7 @@ export default function AdminDashboardHome() {
 
       <div className="dash-section">
         <div className="dash-section-header">
-          <h3>📩 Recent Enquiries</h3>
+          <h3><Mail size={15} strokeWidth={1.75} /> Recent Enquiries</h3>
           <button className="btn-ghost" onClick={() => navigate('/dashboard/enquiries')}>View All</button>
         </div>
         {enquiries.length === 0 ? <p className="upload-hint">No enquiries yet.</p> : (
@@ -82,7 +83,7 @@ export default function AdminDashboardHome() {
 
       <div className="dash-section">
         <div className="dash-section-header">
-          <h3>💬 Recent Testimonials</h3>
+          <h3><MessageSquare size={15} strokeWidth={1.75} /> Recent Testimonials</h3>
           <button className="btn-ghost" onClick={() => navigate('/dashboard/testimonials')}>View All</button>
         </div>
         {testimonials.length === 0 ? <p className="upload-hint">No testimonials yet.</p> : (
@@ -105,7 +106,7 @@ export default function AdminDashboardHome() {
       <div className="dash-grid-3">
         <div className="dash-section">
           <div className="dash-section-header">
-            <h3>💍 Weddings</h3>
+            <h3><Heart size={15} strokeWidth={1.75} /> Weddings</h3>
             <button className="btn-ghost" onClick={() => navigate('/dashboard/weddings')}>View All</button>
           </div>
           {weddings.length === 0 ? <p className="upload-hint">No weddings yet.</p> : (
@@ -126,7 +127,7 @@ export default function AdminDashboardHome() {
 
         <div className="dash-section">
           <div className="dash-section-header">
-            <h3>📸 Couple Shoots</h3>
+            <h3><Camera size={15} strokeWidth={1.75} /> Couple Shoots</h3>
             <button className="btn-ghost" onClick={() => navigate('/dashboard/couple-shoots')}>View All</button>
           </div>
           {coupleShots.length === 0 ? <p className="upload-hint">No couple shoots yet.</p> : (
@@ -147,7 +148,7 @@ export default function AdminDashboardHome() {
 
         <div className="dash-section">
           <div className="dash-section-header">
-            <h3>🎬 Wedding Films</h3>
+            <h3><Film size={15} strokeWidth={1.75} /> Wedding Films</h3>
             <button className="btn-ghost" onClick={() => navigate('/dashboard/wedding-films')}>View All</button>
           </div>
           {weddingFilms.length === 0 ? <p className="upload-hint">No wedding films yet.</p> : (

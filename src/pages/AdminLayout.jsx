@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, Outlet } from 'react-router-dom'
+import { LayoutDashboard, Mail, MessageSquare, Heart, Camera, Film, Settings, LogOut } from 'lucide-react'
 import './AdminDashboard.css'
 
 export default function AdminLayout() {
@@ -38,13 +39,13 @@ export default function AdminLayout() {
   }
 
   const tabs = [
-    { key: 'dashboard', label: '🏠 Dashboard' },
-    { key: 'enquiries', label: '📩 Enquiries' },
-    { key: 'testimonials', label: '💬 Testimonials' },
-    { key: 'weddings', label: '💍 Weddings' },
-    { key: 'couple-shoots', label: '📸 Couple Shoots' },
-    { key: 'wedding-films', label: '🎬 Wedding Films' },
-    { key: 'settings', label: '⚙️ Settings' },
+    { key: 'dashboard',     label: 'Dashboard',     icon: LayoutDashboard },
+    { key: 'enquiries',     label: 'Enquiries',     icon: Mail },
+    { key: 'testimonials',  label: 'Testimonials',  icon: MessageSquare },
+    { key: 'weddings',      label: 'Weddings',      icon: Heart },
+    { key: 'couple-shoots', label: 'Couple Shoots', icon: Camera },
+    { key: 'wedding-films', label: 'Wedding Films', icon: Film },
+    { key: 'settings',      label: 'Settings',      icon: Settings },
   ]
 
   const tabLabels = { dashboard: 'Dashboard', enquiries: 'Enquiries', testimonials: 'Testimonials', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', settings: 'Settings' }
@@ -52,22 +53,36 @@ export default function AdminLayout() {
   return (
     <div className="admin-dash">
       <aside className="admin-sidebar">
-        <div className="sidebar-brand"><h2>WTS</h2><span>Admin</span></div>
+        <div className="sidebar-brand">
+          <img src="/Logo/05. Texture Studios Logo - Black PNG.png" alt="Texture Studios" className="sidebar-brand-logo" />
+          <span>Admin Portal</span>
+        </div>
         <nav className="sidebar-nav">
           {tabs.map(t => (
             <button key={t.key} className={activeTab === t.key ? 'active' : ''}
-              onClick={() => navigate(`/dashboard/${t.key}`)}>
-              {t.label}
+              onClick={() => t.key === 'dashboard' ? navigate('/dashboard') : navigate(`/dashboard/${t.key}`)}>
+              <t.icon size={16} strokeWidth={1.75} />
+              <span>{t.label}</span>
             </button>
           ))}
         </nav>
-        <button className="sidebar-logout" onClick={logout}>🚪 Logout</button>
+        <button className="sidebar-logout" onClick={logout}>
+          <LogOut size={16} strokeWidth={1.75} /> Logout
+        </button>
       </aside>
       <main className="admin-main">
         <header className="admin-header">
-          <div>
+          <div className="admin-header-left">
             <h1>{tabLabels[activeTab]}</h1>
-            <p>Welcome back, <strong>{admin?.username}</strong></p>
+          </div>
+          <div className="admin-header-right">
+            <div className="admin-header-user">
+              <div className="admin-header-avatar">{admin?.username?.slice(0,2).toUpperCase()}</div>
+              <div className="admin-header-user-info">
+                <span className="admin-header-user-name">{admin?.username}</span>
+                <span className="admin-header-user-role">Administrator</span>
+              </div>
+            </div>
           </div>
         </header>
         <Outlet />

@@ -299,12 +299,12 @@ async function seedAdmin() {
 
 async function migrateDB() {
   const alters = [
-    'ALTER TABLE weddings ADD COLUMN IF NOT EXISTS photos LONGTEXT',
-    'ALTER TABLE weddings ADD COLUMN IF NOT EXISTS drive_folder_link TEXT',
-    'ALTER TABLE couple_shoots ADD COLUMN IF NOT EXISTS photos LONGTEXT',
-    'ALTER TABLE couple_shoots ADD COLUMN IF NOT EXISTS drive_folder_link TEXT',
-    'ALTER TABLE wedding_films ADD COLUMN IF NOT EXISTS photos LONGTEXT',
-    'ALTER TABLE wedding_films ADD COLUMN IF NOT EXISTS drive_folder_link TEXT',
+    'ALTER TABLE weddings ADD COLUMNphotos LONGTEXT',
+    'ALTER TABLE weddings ADD COLUMNdrive_folder_link TEXT',
+    'ALTER TABLE couple_shoots ADD COLUMNphotos LONGTEXT',
+    'ALTER TABLE couple_shoots ADD COLUMNdrive_folder_link TEXT',
+    'ALTER TABLE wedding_films ADD COLUMNphotos LONGTEXT',
+    'ALTER TABLE wedding_films ADD COLUMNdrive_folder_link TEXT',
   ]
   for (const sql of alters)
     try { await pool.query(sql) } catch (err) { console.error('Migration error:', err.message) }

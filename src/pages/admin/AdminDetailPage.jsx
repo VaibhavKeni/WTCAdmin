@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { CoverImg, LazyImg } from './AdminShared'
+import { Film, FolderOpen, Play, X, ChevronLeft, ChevronRight, Star } from 'lucide-react'
 import '../AdminDashboard.css'
 
 export default function AdminDetailPage({ type, isFilm, listPath }) {
@@ -81,12 +82,12 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
           <h2>{item.names}</h2>
           <span>{item.location}</span>
           <span>{item.event_date}</span>
-          {item.duration && <span>🎬 {item.duration}</span>}
+          {item.duration && <span><Film size={13} strokeWidth={1.75} style={{verticalAlign:'middle',marginRight:4}} />{item.duration}</span>}
           {item.drive_folder_link && (
             <a href={item.drive_folder_link.startsWith('http') ? item.drive_folder_link : `https://drive.google.com/drive/folders/${item.drive_folder_link}`}
               target="_blank" rel="noreferrer"
-              style={{ fontSize: '0.78rem', color: '#b8892a', textDecoration: 'none' }}>
-              📁 Open Drive Folder
+              style={{ fontSize: '0.78rem', color: '#b8892a', textDecoration: 'none', display:'flex', alignItems:'center', gap:4 }}>
+              <FolderOpen size={13} strokeWidth={1.75} /> Open Drive Folder
             </a>
           )}
         </div>
@@ -105,7 +106,7 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
               <div key={i} className="admin-film-row" onClick={() => setActiveFilm(f)}>
                 <img src={f.thumb} alt={f.title} />
                 <div><strong>{f.title}</strong><span>{f.duration}</span></div>
-                <span className="play-icon">▶</span>
+                <span className="play-icon"><Play size={16} strokeWidth={1.75} /></span>
               </div>
             ))}
           </div>
@@ -128,7 +129,7 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
                       {isSelected && <span className="cover-badge">✓ Cover</span>}
                       <button className="set-cover-btn"
                         onClick={e => { e.stopPropagation(); const id = photo.full.match(/[?&]id=([^&]+)/)?.[1]; setCover(id ? `https://drive.google.com/thumbnail?id=${id}&sz=w800` : photo.full, photo.full) }}>
-                        {coverSaving === photo.full ? 'Saving...' : '★ Set Cover'}
+                        <Star size={11} strokeWidth={2} style={{verticalAlign:'middle',marginRight:3}} />{coverSaving === photo.full ? 'Saving...' : 'Set Cover'}
                       </button>
                     </div>
                   )
@@ -136,9 +137,9 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
               </div>
               {driveTotal > 1 && (
                 <div className="pagination">
-                  <button className="btn-ghost" onClick={() => setDrivePage(p => Math.max(1, p - 1))} disabled={drivePage === 1}>← Prev</button>
+                  <button className="btn-ghost" onClick={() => setDrivePage(p => Math.max(1, p - 1))} disabled={drivePage === 1}><ChevronLeft size={14} /> Prev</button>
                   <span>{drivePage} / {driveTotal}</span>
-                  <button className="btn-ghost" onClick={() => setDrivePage(p => Math.min(driveTotal, p + 1))} disabled={drivePage === driveTotal}>Next →</button>
+                  <button className="btn-ghost" onClick={() => setDrivePage(p => Math.min(driveTotal, p + 1))} disabled={drivePage === driveTotal}>Next <ChevronRight size={14} /></button>
                 </div>
               )}
             </>
@@ -158,9 +159,9 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
           </div>
           {totalPages > 1 && (
             <div className="pagination">
-              <button className="btn-ghost" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>← Prev</button>
+              <button className="btn-ghost" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}><ChevronLeft size={14} /> Prev</button>
               <span>{page} / {totalPages}</span>
-              <button className="btn-ghost" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}>Next →</button>
+              <button className="btn-ghost" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}>Next <ChevronRight size={14} /></button>
             </div>
           )}
         </div>
@@ -168,7 +169,7 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
 
       {lightbox && (
         <div className="lightbox" onClick={() => setLightbox(null)}>
-          <button className="lb-close" onClick={() => setLightbox(null)}>✕</button>
+          <button className="lb-close" onClick={() => setLightbox(null)}><X size={20} /></button>
           <img src={lightbox} alt="" />
         </div>
       )}
@@ -178,7 +179,7 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
           <div className="video-modal-box" onClick={e => e.stopPropagation()}>
             <div className="video-modal-header">
               <div><h3>{activeFilm.title}</h3><p>{activeFilm.duration}</p></div>
-              <button className="vm-close" onClick={() => setActiveFilm(null)}>✕</button>
+              <button className="vm-close" onClick={() => setActiveFilm(null)}><X size={18} /></button>
             </div>
             <div className="video-embed">
               <iframe src={`https://www.youtube.com/embed/${activeFilm.youtubeId}?autoplay=1&rel=0`}

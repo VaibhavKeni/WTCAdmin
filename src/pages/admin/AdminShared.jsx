@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { ChevronLeft, ChevronRight, Star, X } from 'lucide-react'
 
 export function LazyImg({ src, alt }) {
   const ref = useRef(null)
@@ -103,9 +104,9 @@ export function DrivePhotoPicker({ photos, folderLink, onChange, onFolderChange,
           </div>
           {driveTotal > 1 && (
             <div className="pagination">
-              <button type="button" className="btn-ghost" onClick={() => setDrivePage(p => Math.max(1, p - 1))} disabled={drivePage === 1}>← Prev</button>
+              <button type="button" className="btn-ghost" onClick={() => setDrivePage(p => Math.max(1, p - 1))} disabled={drivePage === 1}><ChevronLeft size={14} /> Prev</button>
               <span>{drivePage} / {driveTotal}</span>
-              <button type="button" className="btn-ghost" onClick={() => setDrivePage(p => Math.min(driveTotal, p + 1))} disabled={drivePage === driveTotal}>Next →</button>
+              <button type="button" className="btn-ghost" onClick={() => setDrivePage(p => Math.min(driveTotal, p + 1))} disabled={drivePage === driveTotal}>Next <ChevronRight size={14} /></button>
             </div>
           )}
         </>
@@ -119,8 +120,8 @@ export function DrivePhotoPicker({ photos, folderLink, onChange, onFolderChange,
                 <img src={`https://drive.google.com/thumbnail?id=${url.match(/id=([^&]+)/)?.[1]}&sz=w400`} alt="" loading="lazy" />
                 {i === 0 && <span className="cover-badge">Cover</span>}
                 <div className="thumb-actions">
-                  {i !== 0 && <button type="button" onClick={() => setCover(url)}>★ Cover</button>}
-                  <button type="button" className="remove" onClick={() => remove(url)}>✕</button>
+                  {i !== 0 && <button type="button" onClick={() => setCover(url)}><Star size={11} strokeWidth={2} style={{verticalAlign:'middle',marginRight:2}} />Cover</button>}
+                  <button type="button" className="remove" onClick={() => remove(url)}><X size={11} /></button>
                 </div>
               </div>
             ))}
