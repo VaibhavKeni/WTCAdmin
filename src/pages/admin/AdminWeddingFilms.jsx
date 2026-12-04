@@ -41,7 +41,9 @@ export default function AdminWeddingFilms() {
 
   const handleDelete = async (id) => {
     if (!confirm('Delete this entry?')) return
-    await fetch(`/api/wedding-films/${id}`, { method: 'DELETE', headers })
+    const res = await fetch(`/api/wedding-films/${id}`, { method: 'DELETE', headers })
+    const d = await res.json()
+    if (d.status !== 'success') { alert(d.message || 'Delete failed'); return }
     fetchData()
   }
 

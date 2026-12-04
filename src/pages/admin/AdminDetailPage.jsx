@@ -24,7 +24,7 @@ export default function AdminDetailPage({ type, isFilm, listPath }) {
   const PAGE_SIZE = 50
 
   useEffect(() => {
-    fetch(`/api/${type}/${slug}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`/api/${type}/by-slug/${slug}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.json())
       .then(data => {
         if (data.status === 'success') {

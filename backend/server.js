@@ -106,6 +106,13 @@ app.get('/api/enquiries', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
+app.delete('/api/enquiries/:id', authMiddleware, async (req, res) => {
+  try {
+    await pool.query('DELETE FROM enquiries WHERE id=?', [req.params.id])
+    res.json({ status: 'success' })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
 // ── Testimonials ──────────────────────────────────────────
 app.get('/api/testimonials', authMiddleware, async (req, res) => {
   try {
@@ -120,6 +127,15 @@ app.post('/api/testimonials', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query('INSERT INTO testimonials (names, location, text) VALUES (?, ?, ?)', [names, location || null, text])
     res.status(201).json({ status: 'success', id: result.insertId })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.put('/api/testimonials/:id', authMiddleware, async (req, res) => {
+  const { names, location, text } = req.body
+  if (!names || !text) return res.status(400).json({ status: 'error', message: 'names and text are required' })
+  try {
+    await pool.query('UPDATE testimonials SET names=?, location=?, text=? WHERE id=?', [names, location || null, text, req.params.id])
+    res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
@@ -150,7 +166,7 @@ app.post('/api/weddings', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
-app.get('/api/weddings/:slug', authMiddleware, async (req, res) => {
+app.get('/api/weddings/by-slug/:slug', authMiddleware, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM weddings WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
@@ -196,7 +212,7 @@ app.post('/api/couple-shoots', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
-app.get('/api/couple-shoots/:slug', authMiddleware, async (req, res) => {
+app.get('/api/couple-shoots/by-slug/:slug', authMiddleware, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM couple_shoots WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
@@ -242,7 +258,7 @@ app.post('/api/wedding-films', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
-app.get('/api/wedding-films/:slug', authMiddleware, async (req, res) => {
+app.get('/api/wedding-films/by-slug/:slug', authMiddleware, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM wedding_films WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
