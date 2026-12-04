@@ -1,13 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "buildCommand": "cd admin && npm install && npm run build",
+  "outputDirectory": "admin/dist",
   "builds": [
-    { "src": "admin/package.json", "use": "@vercel/static-build", "config": { "distDir": "dist", "buildCommand": "npx --yes vite build" } },
     { "src": "backend/server.js", "use": "@vercel/node" }
   ],
   "routes": [
     { "src": "/api/(.*)", "dest": "/backend/server.js" },
-    { "src": "/assets/(.*)", "dest": "/admin/dist/assets/$1" },
-    { "src": "/(.*)", "dest": "/admin/dist/index.html" }
+    { "src": "/(.*)", "dest": "/$1" }
   ]
 }
