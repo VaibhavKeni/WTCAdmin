@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "builds": [
-    { "src": "admin/package.json", "use": "@vercel/static-build", "config": { "distDir": "dist", "buildCommand": "npx vite build" } },
+    { "src": "admin/package.json", "use": "@vercel/static-build", "config": { "distDir": "dist", "buildCommand": "npx --yes vite build" } },
     { "src": "backend/server.js", "use": "@vercel/node" }
   ],
   "rewrites": [
