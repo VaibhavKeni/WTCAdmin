@@ -1,4 +1,10 @@
 {
   "name": "wtc-admin-root",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "concurrently \"npm run dev --prefix backend\" \"npm run dev --prefix admin\""
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
 }
