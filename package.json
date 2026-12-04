@@ -1,7 +1,4 @@
 {
   "name": "wtc-admin-root",
-  "version": "1.0.0",
-  "scripts": {
-    "build": "cd admin && npm install && npm run build"
-  }
+  "version": "1.0.0"
 }
