@@ -5,8 +5,9 @@
     { "src": "admin/package.json", "use": "@vercel/static-build", "config": { "distDir": "dist", "buildCommand": "npx --yes vite build" } },
     { "src": "backend/server.js", "use": "@vercel/node" }
   ],
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/backend/server.js" },
-    { "source": "/(.*)", "destination": "/index.html" }
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/backend/server.js" },
+    { "src": "/assets/(.*)", "dest": "/admin/dist/assets/$1" },
+    { "src": "/(.*)", "dest": "/admin/dist/index.html" }
   ]
 }
