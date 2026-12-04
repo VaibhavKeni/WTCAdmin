@@ -7,6 +7,6 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/backend/server.js" },
-    { "source": "/(.*)", "destination": "/admin/dist/index.html" }
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
