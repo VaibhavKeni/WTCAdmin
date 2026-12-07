@@ -1,5 +1,6 @@
 import express from 'express'
 import cors from 'cors'
+import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
@@ -18,6 +19,7 @@ app.use(cors({
   origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)),
   credentials: true
 }))
+app.use(helmet())
 app.use(express.json({ limit: '2mb' }))
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { status: 'error', message: 'Too many login attempts, try again in 15 minutes' } })
@@ -26,7 +28,9 @@ app.use('/api/', apiLimiter)
 
 const s = v => (typeof v === 'string' ? v.trim().slice(0, 2000) : v)
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) || n < 1 ? null : n }
-const validSlug = v => typeof v === 'string' && /^[a-z0-9-]+$/.test(v)
+const SLUG_RE = /^[a-z0-9-]+$/
+const FOLDER_RE = /^[a-zA-Z0-9_-]+$/
+const validSlug = v => typeof v === 'string' && SLUG_RE.test(v)
 const ALLOWED_SETTINGS_KEYS = ['google_drive_api_key', 'site_name', 'contact_email', 'contact_phone', 'instagram_url', 'facebook_url', 'youtube_url']
 
 // ── Auth middleware ───────────────────────────────────────
@@ -95,13 +99,18 @@ app.put('/api/settings', authMiddleware, async (req, res) => {
 app.get('/api/drive-photos', authMiddleware, async (req, res) => {
   const { folderId } = req.query
   if (!folderId) return res.status(400).json({ status: 'error', message: 'folderId required' })
-  if (!/^[a-zA-Z0-9_-]+$/.test(folderId)) return res.status(400).json({ status: 'error', message: 'Invalid folderId' })
+  if (!FOLDER_RE.test(folderId)) return res.status(400).json({ status: 'error', message: 'Invalid folderId' })
   try {
     const [rows] = await pool.query('SELECT `value` FROM settings WHERE `key` = ?', ['google_drive_api_key'])
     const apiKey = rows[0]?.value
     if (!apiKey) return res.status(400).json({ status: 'error', message: 'Google Drive API key not set in Settings' })
-    const url = `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+mimeType+contains+'image/'+and+trashed=false&fields=files(id,name)&orderBy=name&pageSize=1000&key=${apiKey}`
-    const r = await fetch(url)
+    const apiUrl = new URL('https://www.googleapis.com/drive/v3/files')
+    apiUrl.searchParams.set('q', `'${folderId}' in parents and mimeType contains 'image/' and trashed=false`)
+    apiUrl.searchParams.set('fields', 'files(id,name)')
+    apiUrl.searchParams.set('orderBy', 'name')
+    apiUrl.searchParams.set('pageSize', '1000')
+    apiUrl.searchParams.set('key', apiKey)
+    const r = await fetch(apiUrl.toString())
     const data = await r.json()
     if (data.error) return res.status(400).json({ status: 'error', message: data.error.message })
     const photos = (data.files || []).map(f => ({
