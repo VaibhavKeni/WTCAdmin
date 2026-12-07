@@ -334,11 +334,14 @@ app.post('/api/gallery', authMiddleware, async (req, res) => {
   if (!drive_folder_link) return res.status(400).json({ status: 'error', message: 'drive_folder_link is required' })
   try {
     const [result] = await pool.query(
-      'INSERT INTO gallery (drive_folder_link) VALUES (?) ON DUPLICATE KEY UPDATE drive_folder_link=VALUES(drive_folder_link)',
+      'INSERT INTO gallery (drive_folder_link) VALUES (?)',
       [s(drive_folder_link)]
     )
     res.status(201).json({ status: 'success', id: result.insertId })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) {
+    console.error('Gallery INSERT error:', err.code, err.message, err.sqlMessage)
+    res.status(500).json({ status: 'error', message: err.sqlMessage || err.message, code: err.code })
+  }
 })
 
 app.delete('/api/gallery/:id', authMiddleware, async (req, res) => {
