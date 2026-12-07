@@ -1,5 +1,6 @@
 import express from 'express'
 import cors from 'cors'
+import rateLimit from 'express-rate-limit'
 import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
 import path from 'path'
@@ -9,13 +10,21 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') })
 import jwt from 'jsonwebtoken'
 import pool from './db.js'
 
-dotenv.config()
-
 const app = express()
 const PORT = process.env.PORT || 3002
 
-app.use(cors({ credentials: true }))
-app.use(express.json())
+const allowedOrigins = [process.env.FRONTEND_URL, 'http://localhost:5174', 'http://localhost:5173'].filter(Boolean)
+app.use(cors({
+  origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)),
+  credentials: true
+}))
+app.use(express.json({ limit: '2mb' }))
+
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { status: 'error', message: 'Too many login attempts, try again in 15 minutes' } })
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 200, message: { status: 'error', message: 'Too many requests' } })
+app.use('/api/', apiLimiter)
+
+const s = v => (typeof v === 'string' ? v.trim().slice(0, 2000) : v)
 
 // ── Auth middleware ───────────────────────────────────────
 function authMiddleware(req, res, next) {
@@ -38,7 +47,7 @@ app.get('/api/test', async (req, res) => {
 })
 
 // ── Login ─────────────────────────────────────────────────
-app.post('/api/loginAdmin', async (req, res) => {
+app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
   const { username, password } = req.body
   if (!username || !password)
     return res.status(400).json({ status: 'error', message: 'Username and password are required' })
@@ -81,6 +90,7 @@ app.put('/api/settings', authMiddleware, async (req, res) => {
 app.get('/api/drive-photos', authMiddleware, async (req, res) => {
   const { folderId } = req.query
   if (!folderId) return res.status(400).json({ status: 'error', message: 'folderId required' })
+  if (!/^[a-zA-Z0-9_-]+$/.test(folderId)) return res.status(400).json({ status: 'error', message: 'Invalid folderId' })
   try {
     const [rows] = await pool.query('SELECT `value` FROM settings WHERE `key` = ?', ['google_drive_api_key'])
     const apiKey = rows[0]?.value
@@ -125,7 +135,7 @@ app.post('/api/testimonials', authMiddleware, async (req, res) => {
   const { names, location, text } = req.body
   if (!names || !text) return res.status(400).json({ status: 'error', message: 'names and text are required' })
   try {
-    const [result] = await pool.query('INSERT INTO testimonials (names, location, text) VALUES (?, ?, ?)', [names, location || null, text])
+    const [result] = await pool.query('INSERT INTO testimonials (names, location, text) VALUES (?, ?, ?)', [s(names), s(location) || null, s(text)])
     res.status(201).json({ status: 'success', id: result.insertId })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -134,7 +144,7 @@ app.put('/api/testimonials/:id', authMiddleware, async (req, res) => {
   const { names, location, text } = req.body
   if (!names || !text) return res.status(400).json({ status: 'error', message: 'names and text are required' })
   try {
-    await pool.query('UPDATE testimonials SET names=?, location=?, text=? WHERE id=?', [names, location || null, text, req.params.id])
+    await pool.query('UPDATE testimonials SET names=?, location=?, text=? WHERE id=?', [s(names), s(location) || null, s(text), req.params.id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -160,7 +170,7 @@ app.post('/api/weddings', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query(
       'INSERT INTO weddings (slug, names, location, event_date, cover, photos, drive_folder_link) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE names=VALUES(names), location=VALUES(location), event_date=VALUES(event_date), cover=VALUES(cover), photos=VALUES(photos), drive_folder_link=VALUES(drive_folder_link)',
-      [slug, names, location || null, event_date || null, cover || null, photos ? JSON.stringify(photos) : null, drive_folder_link || null]
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null]
     )
     res.status(201).json({ status: 'success', id: result.insertId })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
@@ -206,7 +216,7 @@ app.post('/api/couple-shoots', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query(
       'INSERT INTO couple_shoots (slug, names, location, event_date, cover, photos, drive_folder_link) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE names=VALUES(names), location=VALUES(location), event_date=VALUES(event_date), cover=VALUES(cover), photos=VALUES(photos), drive_folder_link=VALUES(drive_folder_link)',
-      [slug, names, location || null, event_date || null, cover || null, photos ? JSON.stringify(photos) : null, drive_folder_link || null]
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null]
     )
     res.status(201).json({ status: 'success', id: result.insertId })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
@@ -252,7 +262,7 @@ app.post('/api/wedding-films', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query(
       'INSERT INTO wedding_films (slug, names, location, event_date, cover, duration, films, photos, drive_folder_link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE names=VALUES(names), location=VALUES(location), event_date=VALUES(event_date), cover=VALUES(cover), duration=VALUES(duration), films=VALUES(films), photos=VALUES(photos), drive_folder_link=VALUES(drive_folder_link)',
-      [slug, names, location || null, event_date || null, cover || null, duration || null, films ? JSON.stringify(films) : null, photos ? JSON.stringify(photos) : null, drive_folder_link || null]
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, s(duration) || null, films ? JSON.stringify(films) : null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null]
     )
     res.status(201).json({ status: 'success', id: result.insertId })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
@@ -285,7 +295,55 @@ app.delete('/api/wedding-films/:id', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
-// ── Seed & Migrate ────────────────────────────────────────
+// ── Gallery ───────────────────────────────────────────────
+app.get('/api/gallery', authMiddleware, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM gallery')
+    res.json({ status: 'success', data: rows })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.post('/api/gallery', authMiddleware, async (req, res) => {
+  const { drive_folder_link } = req.body
+  if (!drive_folder_link) return res.status(400).json({ status: 'error', message: 'drive_folder_link is required' })
+  try {
+    await pool.query('INSERT INTO gallery (drive_folder_link) VALUES (?)', [s(drive_folder_link)])
+    res.status(201).json({ status: 'success' })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.delete('/api/gallery/:id', authMiddleware, async (req, res) => {
+  try {
+    await pool.query('DELETE FROM gallery WHERE id=?', [req.params.id])
+    res.json({ status: 'success' })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+// ── Homepage ──────────────────────────────────────────────
+app.get('/api/homepage', authMiddleware, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM homepage')
+    res.json({ status: 'success', data: rows })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.post('/api/homepage', authMiddleware, async (req, res) => {
+  const { drive_folder_link } = req.body
+  if (!drive_folder_link) return res.status(400).json({ status: 'error', message: 'drive_folder_link is required' })
+  try {
+    await pool.query('INSERT INTO homepage (drive_folder_link) VALUES (?)', [s(drive_folder_link)])
+    res.status(201).json({ status: 'success' })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.delete('/api/homepage/:id', authMiddleware, async (req, res) => {
+  try {
+    await pool.query('DELETE FROM homepage WHERE id=?', [req.params.id])
+    res.json({ status: 'success' })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+// ── Seed ──────────────────────────────────────────────────
 async function seedAdmin() {
   try {
     const [rows] = await pool.query('SELECT id FROM admins WHERE username = ?', [process.env.ADMIN_USERNAME])
@@ -297,26 +355,9 @@ async function seedAdmin() {
   } catch (err) { console.error('Seed error:', err.message) }
 }
 
-async function migrateDB() {
-  const alters = [
-    'ALTER TABLE weddings ADD COLUMNphotos LONGTEXT',
-    'ALTER TABLE weddings ADD COLUMNdrive_folder_link TEXT',
-    'ALTER TABLE couple_shoots ADD COLUMNphotos LONGTEXT',
-    'ALTER TABLE couple_shoots ADD COLUMNdrive_folder_link TEXT',
-    'ALTER TABLE wedding_films ADD COLUMNphotos LONGTEXT',
-    'ALTER TABLE wedding_films ADD COLUMNdrive_folder_link TEXT',
-  ]
-  for (const sql of alters)
-    try { await pool.query(sql) } catch (err) { console.error('Migration error:', err.message) }
-}
-
-if (process.env.NODE_ENV !== 'production') {
-  app.listen(PORT, async () => {
-    await migrateDB()
-    console.log(`✅ Admin API running at http://localhost:${PORT}`)
-  })
-} else {
-  migrateDB()
-}
+app.listen(PORT, async () => {
+  console.log(`✅ Admin API running at http://localhost:${PORT}`)
+  await seedAdmin()
+})
 
 export default app

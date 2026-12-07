@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Mail, MessageSquare, Heart, Camera, Film, Settings, LogOut } from 'lucide-react'
+import { Mail, MessageSquare, Heart, Camera, Film, Settings, LogOut, Home, Image } from 'lucide-react'
 import './AdminDashboard.css'
 
 function LazyImg({ src, alt, className, style }) {
@@ -434,7 +434,7 @@ export default function AdminDashboard() {
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
 
-  const activeTab = tabParam || 'enquiries'
+  const activeTab = tabParam || 'homepage'
   const token = localStorage.getItem('admin_token')
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   const setTab = (t) => navigate(`/admin/dashboard/${t}`)
@@ -534,15 +534,17 @@ export default function AdminDashboard() {
   }
 
   const tabs = [
-    { key: 'enquiries',     label: 'Enquiries',     icon: Mail,           count: enquiries.length },
-    { key: 'testimonials',  label: 'Testimonials',  icon: MessageSquare,  count: testimonials.length },
+    { key: 'homepage',      label: 'Homepage',      icon: Home,           count: null },
+    { key: 'gallery',       label: 'Gallery',       icon: Image,          count: null },
     { key: 'weddings',      label: 'Weddings',      icon: Heart,          count: weddings.length },
     { key: 'couple-shoots', label: 'Couple Shoots', icon: Camera,         count: coupleShots.length },
     { key: 'wedding-films', label: 'Wedding Films', icon: Film,           count: weddingFilms.length },
+    { key: 'enquiries',     label: 'Enquiries',     icon: Mail,           count: enquiries.length },
+    { key: 'testimonials',  label: 'Testimonials',  icon: MessageSquare,  count: testimonials.length },
     { key: 'settings',      label: 'Settings',      icon: Settings,       count: null },
   ]
 
-  const tabLabels = { enquiries: 'Enquiries', testimonials: 'Testimonials', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', settings: 'Settings' }
+  const tabLabels = { homepage: 'Homepage', gallery: 'Gallery', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', enquiries: 'Enquiries', testimonials: 'Testimonials', settings: 'Settings' }
 
   return (
     <div className="admin-dash">

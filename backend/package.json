@@ -3,8 +3,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "start:local": "set NODE_ENV=development && node server.js",
+    "start:prod": "set NODE_ENV=production && node server.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

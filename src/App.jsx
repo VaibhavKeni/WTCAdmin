@@ -8,6 +8,8 @@ import AdminWeddings from './pages/admin/AdminWeddings'
 import AdminCoupleShots from './pages/admin/AdminCoupleShots'
 import AdminWeddingFilms from './pages/admin/AdminWeddingFilms'
 import AdminSettings from './pages/admin/AdminSettings'
+import AdminGallery from './pages/admin/AdminGallery'
+import AdminHomePage from './pages/admin/AdminHomePage'
 
 export default function App() {
   return (
@@ -26,6 +28,8 @@ export default function App() {
           <Route path="wedding-films" element={<AdminWeddingFilms />} />
           <Route path="wedding-films/:slug" element={<AdminWeddingFilms />} />
           <Route path="settings" element={<AdminSettings />} />
+          <Route path="gallery" element={<AdminGallery />} />
+          <Route path="homepage" element={<AdminHomePage />} />
         </Route>
       </Routes>
     </BrowserRouter>

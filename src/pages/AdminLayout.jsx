@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams, Outlet } from 'react-router-dom'
-import { LayoutDashboard, Mail, MessageSquare, Heart, Camera, Film, Settings, LogOut } from 'lucide-react'
+import { useNavigate, useLocation, Outlet } from 'react-router-dom'
+import { LayoutDashboard, Mail, MessageSquare, Heart, Camera, Film, Image, Home, Settings, LogOut } from 'lucide-react'
 import './AdminDashboard.css'
 
 export default function AdminLayout() {
   const navigate = useNavigate()
-  const { tab } = useParams()
+  const location = useLocation()
   const [admin, setAdmin] = useState(null)
-  const activeTab = tab || 'dashboard'
+  const activeTab = location.pathname.split('/')[2] || 'dashboard'
 
   if (!localStorage.getItem('admin_token')) {
     navigate('/login', { replace: true })
@@ -30,7 +30,7 @@ export default function AdminLayout() {
 
     window.addEventListener('popstate', preventBack)
     return () => window.removeEventListener('popstate', preventBack)
-  }, [tab])
+  }, [location.pathname])
 
   const logout = () => {
     localStorage.removeItem('admin_token')
@@ -40,15 +40,17 @@ export default function AdminLayout() {
 
   const tabs = [
     { key: 'dashboard',     label: 'Dashboard',     icon: LayoutDashboard },
-    { key: 'enquiries',     label: 'Enquiries',     icon: Mail },
-    { key: 'testimonials',  label: 'Testimonials',  icon: MessageSquare },
+    { key: 'homepage',      label: 'Homepage',      icon: Home },
+    { key: 'gallery',       label: 'Gallery',       icon: Image },
     { key: 'weddings',      label: 'Weddings',      icon: Heart },
     { key: 'couple-shoots', label: 'Couple Shoots', icon: Camera },
     { key: 'wedding-films', label: 'Wedding Films', icon: Film },
+    { key: 'enquiries',     label: 'Enquiries',     icon: Mail },
+    { key: 'testimonials',  label: 'Testimonials',  icon: MessageSquare },
     { key: 'settings',      label: 'Settings',      icon: Settings },
   ]
 
-  const tabLabels = { dashboard: 'Dashboard', enquiries: 'Enquiries', testimonials: 'Testimonials', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', settings: 'Settings' }
+  const tabLabels = { dashboard: 'Dashboard', homepage: 'Homepage', gallery: 'Gallery', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', enquiries: 'Enquiries', testimonials: 'Testimonials', settings: 'Settings' }
 
   return (
     <div className="admin-dash">
