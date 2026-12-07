@@ -45,13 +45,22 @@ export default function AdminGallery() {
 
   const add = async () => {
     if (!link.trim()) return
-    await fetch('/api/gallery', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ drive_folder_link: link.trim() })
-    })
-    setLink('')
-    load()
+    try {
+      const res = await fetch('/api/gallery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ drive_folder_link: link.trim() })
+      })
+      const data = await res.json()
+      if (data.status !== 'success') {
+        alert(data.message || 'Failed to save gallery link')
+        return
+      }
+      setLink('')
+      load()
+    } catch (err) {
+      alert('Network error: ' + err.message)
+    }
   }
 
   const del = async () => {

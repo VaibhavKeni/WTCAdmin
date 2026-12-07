@@ -25,6 +25,9 @@ const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 200, message: { status:
 app.use('/api/', apiLimiter)
 
 const s = v => (typeof v === 'string' ? v.trim().slice(0, 2000) : v)
+const toInt = v => { const n = parseInt(v, 10); return isNaN(n) || n < 1 ? null : n }
+const validSlug = v => typeof v === 'string' && /^[a-z0-9-]+$/.test(v)
+const ALLOWED_SETTINGS_KEYS = ['google_drive_api_key', 'site_name', 'contact_email', 'contact_phone', 'instagram_url', 'facebook_url', 'youtube_url']
 
 // ── Auth middleware ───────────────────────────────────────
 function authMiddleware(req, res, next) {
@@ -39,7 +42,7 @@ function authMiddleware(req, res, next) {
 }
 
 // ── Health check ─────────────────────────────────────────
-app.get('/api/test', async (req, res) => {
+app.get('/api/test', authMiddleware, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT 1 + 1 AS result')
     res.json({ status: 'success', message: '✅ Admin API & DB working!', db_result: rows[0].result })
@@ -80,8 +83,10 @@ app.get('/api/settings', authMiddleware, async (req, res) => {
 
 app.put('/api/settings', authMiddleware, async (req, res) => {
   try {
-    for (const [key, value] of Object.entries(req.body))
-      await pool.query('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=?', [key, value, value])
+    for (const [key, value] of Object.entries(req.body)) {
+      if (!ALLOWED_SETTINGS_KEYS.includes(key)) continue
+      await pool.query('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=?', [key, s(value), s(value)])
+    }
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -117,8 +122,10 @@ app.get('/api/enquiries', authMiddleware, async (req, res) => {
 })
 
 app.delete('/api/enquiries/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   try {
-    await pool.query('DELETE FROM enquiries WHERE id=?', [req.params.id])
+    await pool.query('DELETE FROM enquiries WHERE id=?', [id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -141,17 +148,21 @@ app.post('/api/testimonials', authMiddleware, async (req, res) => {
 })
 
 app.put('/api/testimonials/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   const { names, location, text } = req.body
   if (!names || !text) return res.status(400).json({ status: 'error', message: 'names and text are required' })
   try {
-    await pool.query('UPDATE testimonials SET names=?, location=?, text=? WHERE id=?', [s(names), s(location) || null, s(text), req.params.id])
+    await pool.query('UPDATE testimonials SET names=?, location=?, text=? WHERE id=?', [s(names), s(location) || null, s(text), id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
 app.delete('/api/testimonials/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   try {
-    await pool.query('DELETE FROM testimonials WHERE id=?', [req.params.id])
+    await pool.query('DELETE FROM testimonials WHERE id=?', [id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -177,6 +188,7 @@ app.post('/api/weddings', authMiddleware, async (req, res) => {
 })
 
 app.get('/api/weddings/by-slug/:slug', authMiddleware, async (req, res) => {
+  if (!validSlug(req.params.slug)) return res.status(400).json({ status: 'error', message: 'Invalid slug' })
   try {
     const [rows] = await pool.query('SELECT * FROM weddings WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
@@ -185,19 +197,23 @@ app.get('/api/weddings/by-slug/:slug', authMiddleware, async (req, res) => {
 })
 
 app.put('/api/weddings/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   const { slug, names, location, event_date, cover, photos, drive_folder_link } = req.body
   try {
     const photosJson = Array.isArray(photos) ? JSON.stringify(photos) : (typeof photos === 'string' && photos.startsWith('[') ? photos : null)
-    const folderLink = Array.isArray(drive_folder_link) ? drive_folder_link[0] || null : (drive_folder_link || null)
+    const folderLink = Array.isArray(drive_folder_link) ? drive_folder_link[0] || null : (s(drive_folder_link) || null)
     await pool.query('UPDATE weddings SET slug=?, names=?, location=?, event_date=?, cover=?, photos=?, drive_folder_link=? WHERE id=?',
-      [slug, names, location || null, event_date || null, cover || null, photosJson, folderLink, req.params.id])
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photosJson, folderLink, id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
 app.delete('/api/weddings/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   try {
-    await pool.query('DELETE FROM weddings WHERE id=?', [req.params.id])
+    await pool.query('DELETE FROM weddings WHERE id=?', [id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -223,6 +239,7 @@ app.post('/api/couple-shoots', authMiddleware, async (req, res) => {
 })
 
 app.get('/api/couple-shoots/by-slug/:slug', authMiddleware, async (req, res) => {
+  if (!validSlug(req.params.slug)) return res.status(400).json({ status: 'error', message: 'Invalid slug' })
   try {
     const [rows] = await pool.query('SELECT * FROM couple_shoots WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
@@ -231,19 +248,23 @@ app.get('/api/couple-shoots/by-slug/:slug', authMiddleware, async (req, res) => 
 })
 
 app.put('/api/couple-shoots/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   const { slug, names, location, event_date, cover, photos, drive_folder_link } = req.body
   try {
     const photosJson = Array.isArray(photos) ? JSON.stringify(photos) : (typeof photos === 'string' && photos.startsWith('[') ? photos : null)
-    const folderLink = Array.isArray(drive_folder_link) ? drive_folder_link[0] || null : (drive_folder_link || null)
+    const folderLink = Array.isArray(drive_folder_link) ? drive_folder_link[0] || null : (s(drive_folder_link) || null)
     await pool.query('UPDATE couple_shoots SET slug=?, names=?, location=?, event_date=?, cover=?, photos=?, drive_folder_link=? WHERE id=?',
-      [slug, names, location || null, event_date || null, cover || null, photosJson, folderLink, req.params.id])
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photosJson, folderLink, id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
 app.delete('/api/couple-shoots/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   try {
-    await pool.query('DELETE FROM couple_shoots WHERE id=?', [req.params.id])
+    await pool.query('DELETE FROM couple_shoots WHERE id=?', [id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -269,6 +290,7 @@ app.post('/api/wedding-films', authMiddleware, async (req, res) => {
 })
 
 app.get('/api/wedding-films/by-slug/:slug', authMiddleware, async (req, res) => {
+  if (!validSlug(req.params.slug)) return res.status(400).json({ status: 'error', message: 'Invalid slug' })
   try {
     const [rows] = await pool.query('SELECT * FROM wedding_films WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
@@ -277,20 +299,24 @@ app.get('/api/wedding-films/by-slug/:slug', authMiddleware, async (req, res) => 
 })
 
 app.put('/api/wedding-films/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   const { slug, names, location, event_date, cover, duration, films, photos, drive_folder_link } = req.body
   try {
     const photosJson = Array.isArray(photos) ? JSON.stringify(photos) : (typeof photos === 'string' && photos.startsWith('[') ? photos : null)
     const filmsJson = Array.isArray(films) ? JSON.stringify(films) : (typeof films === 'string' ? films : null)
-    const folderLink = Array.isArray(drive_folder_link) ? drive_folder_link[0] || null : (drive_folder_link || null)
+    const folderLink = Array.isArray(drive_folder_link) ? drive_folder_link[0] || null : (s(drive_folder_link) || null)
     await pool.query('UPDATE wedding_films SET slug=?, names=?, location=?, event_date=?, cover=?, duration=?, films=?, photos=?, drive_folder_link=? WHERE id=?',
-      [slug, names, location || null, event_date || null, cover || null, duration || null, filmsJson, photosJson, folderLink, req.params.id])
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, s(duration) || null, filmsJson, photosJson, folderLink, id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
 app.delete('/api/wedding-films/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   try {
-    await pool.query('DELETE FROM wedding_films WHERE id=?', [req.params.id])
+    await pool.query('DELETE FROM wedding_films WHERE id=?', [id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -307,14 +333,19 @@ app.post('/api/gallery', authMiddleware, async (req, res) => {
   const { drive_folder_link } = req.body
   if (!drive_folder_link) return res.status(400).json({ status: 'error', message: 'drive_folder_link is required' })
   try {
-    await pool.query('INSERT INTO gallery (drive_folder_link) VALUES (?)', [s(drive_folder_link)])
-    res.status(201).json({ status: 'success' })
+    const [result] = await pool.query(
+      'INSERT INTO gallery (drive_folder_link) VALUES (?) ON DUPLICATE KEY UPDATE drive_folder_link=VALUES(drive_folder_link)',
+      [s(drive_folder_link)]
+    )
+    res.status(201).json({ status: 'success', id: result.insertId })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
 app.delete('/api/gallery/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   try {
-    await pool.query('DELETE FROM gallery WHERE id=?', [req.params.id])
+    await pool.query('DELETE FROM gallery WHERE id=?', [id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
@@ -337,8 +368,10 @@ app.post('/api/homepage', authMiddleware, async (req, res) => {
 })
 
 app.delete('/api/homepage/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   try {
-    await pool.query('DELETE FROM homepage WHERE id=?', [req.params.id])
+    await pool.query('DELETE FROM homepage WHERE id=?', [id])
     res.json({ status: 'success' })
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
