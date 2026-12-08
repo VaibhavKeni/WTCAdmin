@@ -194,9 +194,9 @@ app.get('/api/db-check', async (req, res) => {
 app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
   const { username, password, captchaId, captchaText } = req.body
   if (!username || !password) return res.status(400).json({ status: 'error', message: 'Username and password are required' })
-  if (!captchaId || !captchaText) return res.status(400).json({ status: 'error', message: 'CAPTCHA is required' })
-  const captchaResult = verifyCaptchaToken(captchaId, captchaText)
-  if (!captchaResult.ok) return res.status(400).json({ status: 'error', message: captchaResult.reason })
+  // if (!captchaId || !captchaText) return res.status(400).json({ status: 'error', message: 'CAPTCHA is required' })
+  // const captchaResult = verifyCaptchaToken(captchaId, captchaText)
+  // if (!captchaResult.ok) return res.status(400).json({ status: 'error', message: captchaResult.reason })
   try {
     const [rows] = await pool.query('SELECT id, username, email, password FROM admins WHERE username = ?', [username.trim().slice(0, 100)])
     const admin = rows[0]

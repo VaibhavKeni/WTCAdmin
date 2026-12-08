@@ -111,18 +111,18 @@ export default function AdminLogin() {
     setError('')
     setCaptchaError('')
 
-    if (!captchaText.trim()) {
-      setCaptchaError('Please enter the CAPTCHA code')
-      return
-    }
-    if (captchaText.trim().length < 6) {
-      setCaptchaError('CAPTCHA must be 6 characters')
-      return
-    }
-    if (!captchaId) {
-      setCaptchaError('CAPTCHA not loaded, please refresh')
-      return
-    }
+    // if (!captchaText.trim()) {
+    //   setCaptchaError('Please enter the CAPTCHA code')
+    //   return
+    // }
+    // if (captchaText.trim().length < 6) {
+    //   setCaptchaError('CAPTCHA must be 6 characters')
+    //   return
+    // }
+    // if (!captchaId) {
+    //   setCaptchaError('CAPTCHA not loaded, please refresh')
+    //   return
+    // }
 
     setLoading(true)
     try {
@@ -139,11 +139,14 @@ export default function AdminLogin() {
       } else if (res.status === 500) {
         alert(`Server error: ${data.message}${data.code ? ' (code: ' + data.code + ')' : ''}\n\nThis is likely a database connection issue. Please try again later.`)
         refreshCaptcha()
-      } else if (data.message?.toLowerCase().includes('captcha')) {
+      } else if (res.status === 400 && data.message?.toLowerCase().includes('captcha')) {
         setCaptchaError(data.message)
         refreshCaptcha()
+      } else if (res.status === 401) {
+        setError(data.message || 'Invalid username or password')
+        refreshCaptcha()
       } else {
-        setError(data.message)
+        setError(data.message || 'Something went wrong. Please try again.')
         refreshCaptcha()
       }
     } catch {
