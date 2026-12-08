@@ -6,7 +6,6 @@ import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
 import path from 'path'
 import bcrypt from 'bcryptjs'
-import { createCanvas } from 'canvas'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 dotenv.config({ path: path.resolve(__dirname, '../.env') })
 import jwt from 'jsonwebtoken'
@@ -66,7 +65,6 @@ function generateCaptchaText() {
   const digits = '23456789'
   const special = '@#$!%&'
   const all = upper + lower + digits + special
-  // guarantee at least one of each type
   const required = [
     upper[Math.floor(Math.random() * upper.length)],
     lower[Math.floor(Math.random() * lower.length)],
@@ -77,127 +75,34 @@ function generateCaptchaText() {
   return [...required, ...rest].sort(() => Math.random() - 0.5).join('')
 }
 
+function rand(min, max) { return Math.random() * (max - min) + min }
+function randInt(min, max) { return Math.floor(rand(min, max)) }
+function randColor(minL = 10, maxL = 35) { return `hsl(${randInt(0,360)},${randInt(40,70)}%,${randInt(minL,maxL)}%)` }
+
 function generateCaptchaImage(text) {
-  const width = 200, height = 60
-
-  // ── Step 1: draw on a 2x canvas for sharpness before blur ──
-  const scale = 2
-  const canvas = createCanvas(width * scale, height * scale)
-  const ctx = canvas.getContext('2d')
-
-  // noisy background with gradient
-  const grad = ctx.createLinearGradient(0, 0, width * scale, height * scale)
-  grad.addColorStop(0, '#e8dfd0')
-  grad.addColorStop(0.5, '#f5ede0')
-  grad.addColorStop(1, '#ddd0c0')
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, width * scale, height * scale)
-
-  // heavy noise dots
-  for (let i = 0; i < 600; i++) {
-    const r = Math.random() * 180 | 0
-    const g = Math.random() * 180 | 0
-    const b = Math.random() * 180 | 0
-    ctx.fillStyle = `rgba(${r},${g},${b},${(Math.random() * 0.4 + 0.1).toFixed(2)})`
-    ctx.fillRect(Math.random() * width * scale, Math.random() * height * scale, Math.random() * 3 + 1, Math.random() * 3 + 1)
-  }
-
-  // scratch lines (thick + thin)
-  for (let i = 0; i < 18; i++) {
-    const r = Math.random() * 160 | 0
-    const g = Math.random() * 160 | 0
-    const b = Math.random() * 160 | 0
-    ctx.strokeStyle = `rgba(${r},${g},${b},${(Math.random() * 0.5 + 0.2).toFixed(2)})`
-    ctx.lineWidth = Math.random() * 2.5 + 0.5
-    ctx.beginPath()
-    // wavy scratch using bezier
-    const x1 = Math.random() * width * scale
-    const y1 = Math.random() * height * scale
-    const x2 = Math.random() * width * scale
-    const y2 = Math.random() * height * scale
-    const cpx = Math.random() * width * scale
-    const cpy = Math.random() * height * scale
-    ctx.moveTo(x1, y1)
-    ctx.quadraticCurveTo(cpx, cpy, x2, y2)
-    ctx.stroke()
-  }
-
-  // overlapping semi-transparent blobs to obscure background
-  for (let i = 0; i < 6; i++) {
-    ctx.fillStyle = `rgba(${Math.random()*200|0},${Math.random()*200|0},${Math.random()*200|0},0.06)`
-    ctx.beginPath()
-    ctx.ellipse(
-      Math.random() * width * scale, Math.random() * height * scale,
-      Math.random() * 60 + 20, Math.random() * 30 + 10,
-      Math.random() * Math.PI, 0, Math.PI * 2
-    )
-    ctx.fill()
-  }
-
-  // ── Step 2: draw each character with heavy distortion ──
-  ctx.textBaseline = 'middle'
-  const charW = (width * scale) / (text.length + 1)
-  for (let i = 0; i < text.length; i++) {
-    ctx.save()
-    // random font size per char
-    const fontSize = (Math.random() * 10 + 26) * scale
-    ctx.font = `${Math.random() > 0.5 ? 'bold' : 'italic bold'} ${fontSize}px monospace`
-    // random dark color
-    ctx.fillStyle = `hsl(${Math.random() * 360 | 0},${Math.random() * 40 + 40}%,${Math.random() * 20 + 15}%)`
-    // position with vertical jitter
-    const x = charW * (i + 0.7) + (Math.random() * 10 - 5) * scale
-    const y = (height * scale) / 2 + (Math.random() * 14 - 7) * scale
-    ctx.translate(x, y)
-    // strong rotation
-    ctx.rotate((Math.random() - 0.5) * 0.7)
-    // skew
-    ctx.transform(1, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.3, 1, 0, 0)
-    // draw char with stroke for extra weight
-    ctx.strokeStyle = `hsl(${Math.random() * 360 | 0},30%,10%)`
-    ctx.lineWidth = scale * 0.5
-    ctx.strokeText(text[i], 0, 0)
-    ctx.fillText(text[i], 0, 0)
-    ctx.restore()
-  }
-
-  // ── Step 3: overlay fine scratch grid on top of text ──
-  for (let i = 0; i < 10; i++) {
-    ctx.strokeStyle = `rgba(80,60,40,${(Math.random() * 0.25 + 0.05).toFixed(2)})`
-    ctx.lineWidth = 0.8
-    ctx.beginPath()
-    ctx.moveTo(0, Math.random() * height * scale)
-    ctx.lineTo(width * scale, Math.random() * height * scale)
-    ctx.stroke()
-  }
-
-  // ── Step 4: downscale to final size (acts as blur/anti-alias) ──
-  const out = createCanvas(width, height)
-  const octx = out.getContext('2d')
-  octx.drawImage(canvas, 0, 0, width, height)
-
-  // ── Step 5: pixel-level blur pass (box blur 1px) ──
-  const imgData = octx.getImageData(0, 0, width, height)
-  const d = imgData.data
-  const w = width
-  const blurred = new Uint8ClampedArray(d)
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const idx = (y * w + x) * 4
-      for (let c = 0; c < 3; c++) {
-        blurred[idx + c] = (
-          d[idx + c] +
-          d[((y - 1) * w + x) * 4 + c] +
-          d[((y + 1) * w + x) * 4 + c] +
-          d[(y * w + x - 1) * 4 + c] +
-          d[(y * w + x + 1) * 4 + c]
-        ) / 5
-      }
-      blurred[idx + 3] = 255
-    }
-  }
-  octx.putImageData(new (imgData.constructor)(blurred, width, height), 0, 0)
-
-  return out.toDataURL('image/jpeg', 0.82)
+  const W = 200, H = 60
+  const noiseLines = Array.from({ length: 12 }, () =>
+    `<line x1="${rand(0,W)}" y1="${rand(0,H)}" x2="${rand(0,W)}" y2="${rand(0,H)}" stroke="${randColor(50,80)}" stroke-width="${rand(0.5,2)}" opacity="${rand(0.3,0.6)}"/>`
+  ).join('')
+  const noiseDots = Array.from({ length: 120 }, () =>
+    `<circle cx="${rand(0,W)}" cy="${rand(0,H)}" r="${rand(0.5,2.5)}" fill="${randColor(30,70)}" opacity="${rand(0.2,0.7)}"/>`
+  ).join('')
+  const chars = text.split('').map((ch, i) => {
+    const x = 18 + i * 28 + rand(-3, 3)
+    const y = H / 2 + rand(-6, 6)
+    const rotate = rand(-25, 25)
+    const size = randInt(20, 28)
+    const skewX = rand(-15, 15)
+    return `<text x="${x}" y="${y}" font-family="monospace" font-size="${size}" font-weight="bold" fill="${randColor()}" transform="rotate(${rotate},${x},${y}) skewX(${skewX})" dominant-baseline="middle">${ch}</text>`
+  }).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+    <defs><filter id="blur"><feGaussianBlur stdDeviation="0.6"/></filter></defs>
+    <rect width="${W}" height="${H}" fill="#ede8df"/>
+    <rect width="${W}" height="${H}" fill="url(#noise)" opacity="0.05"/>
+    ${noiseLines}${noiseDots}
+    <g filter="url(#blur)">${chars}</g>
+  </svg>`
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
 }
 
 function cleanExpiredCaptchas() {
