@@ -168,9 +168,9 @@ app.post('/api/verify-captcha', captchaLimiter, (req, res) => {
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 
 // -- DB Check --
-app.post('/api/db-check', async (req, res) => {
-  const { db_user, db_password } = req.body
-  if (!db_user || !db_password) return res.status(400).json({ status: 'error', message: 'db_user and db_password are required' })
+app.get('/api/db-check', async (req, res) => {
+  const { db_user, db_password } = req.query
+  if (!db_user || !db_password) return res.status(400).json({ status: 'error', message: 'Pass ?db_user=xxx&db_password=xxx in URL' })
   if (db_user !== process.env.DB_USER || db_password !== process.env.DB_PASSWORD)
     return res.status(401).json({ status: 'error', message: 'Invalid DB credentials' })
   try {
