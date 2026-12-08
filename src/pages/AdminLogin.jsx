@@ -136,6 +136,9 @@ export default function AdminLogin() {
         localStorage.setItem('admin_token', data.token)
         localStorage.setItem('admin_user', JSON.stringify(data.admin))
         navigate('/dashboard', { replace: true })
+      } else if (res.status === 500) {
+        alert('Database connection failed. Please try again later.')
+        refreshCaptcha()
       } else if (data.message?.toLowerCase().includes('captcha')) {
         setCaptchaError(data.message)
         refreshCaptcha()
@@ -144,7 +147,7 @@ export default function AdminLogin() {
         refreshCaptcha()
       }
     } catch {
-      setError('Cannot connect to server. Make sure the server is running.')
+      alert('Cannot connect to server. Please try again later.')
     } finally {
       setLoading(false)
     }

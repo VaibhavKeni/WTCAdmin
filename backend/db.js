@@ -19,8 +19,8 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   waitForConnections: true,
-  connectionLimit: 10,
-  ssl: isProduction ? { rejectUnauthorized: true } : false,
+  connectionLimit: isProduction ? 1 : 10,
+  ssl: isProduction ? { rejectUnauthorized: false } : false,
 })
 
 pool.getConnection()
