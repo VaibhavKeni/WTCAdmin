@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
-import { LayoutDashboard, Mail, MessageSquare, Heart, Camera, Film, Image, Home, Settings, LogOut } from 'lucide-react'
+import { LayoutDashboard, Mail, MessageSquare, Heart, Camera, Film, Image, Home, Settings, LogOut, Package } from 'lucide-react'
 import './AdminDashboard.css'
 
 export default function AdminLayout() {
@@ -8,6 +8,7 @@ export default function AdminLayout() {
   const location = useLocation()
   const [admin, setAdmin] = useState(null)
   const activeTab = location.pathname.split('/')[2] || 'dashboard'
+  const TIMEOUT = 30 * 60 * 1000 // 30 minutes
 
   if (!localStorage.getItem('admin_token')) {
     navigate('/login', { replace: true })
@@ -16,27 +17,33 @@ export default function AdminLayout() {
 
   const token = localStorage.getItem('admin_token')
 
-  useEffect(() => {
-    if (!localStorage.getItem('admin_token')) { navigate('/login', { replace: true }); return }
-    setAdmin(JSON.parse(localStorage.getItem('admin_user') || '{}'))
-
-    const preventBack = () => {
-      window.history.pushState(null, '', window.location.href)
-    }
-
-    // Push initial state to block back
-    window.history.pushState(null, '', window.location.href)
-    window.history.pushState(null, '', window.location.href)
-
-    window.addEventListener('popstate', preventBack)
-    return () => window.removeEventListener('popstate', preventBack)
-  }, [location.pathname])
-
   const logout = () => {
     localStorage.removeItem('admin_token')
     localStorage.removeItem('admin_user')
     navigate('/login', { replace: true })
   }
+
+  useEffect(() => {
+    if (!localStorage.getItem('admin_token')) { navigate('/login', { replace: true }); return }
+    setAdmin(JSON.parse(localStorage.getItem('admin_user') || '{}'))
+
+    const preventBack = () => window.history.pushState(null, '', window.location.href)
+    window.history.pushState(null, '', window.location.href)
+    window.history.pushState(null, '', window.location.href)
+    window.addEventListener('popstate', preventBack)
+
+    // Auto-logout after 30 min of inactivity
+    let timer = setTimeout(logout, TIMEOUT)
+    const resetTimer = () => { clearTimeout(timer); timer = setTimeout(logout, TIMEOUT) }
+    const events = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart']
+    events.forEach(e => window.addEventListener(e, resetTimer))
+
+    return () => {
+      window.removeEventListener('popstate', preventBack)
+      clearTimeout(timer)
+      events.forEach(e => window.removeEventListener(e, resetTimer))
+    }
+  }, [location.pathname])
 
   const tabs = [
     { key: 'dashboard',     label: 'Dashboard',     icon: LayoutDashboard },
@@ -47,10 +54,11 @@ export default function AdminLayout() {
     { key: 'wedding-films', label: 'Wedding Films', icon: Film },
     { key: 'enquiries',     label: 'Enquiries',     icon: Mail },
     { key: 'testimonials',  label: 'Testimonials',  icon: MessageSquare },
+    { key: 'packages',      label: 'Packages',      icon: Package },
     { key: 'settings',      label: 'Settings',      icon: Settings },
   ]
 
-  const tabLabels = { dashboard: 'Dashboard', homepage: 'Homepage', gallery: 'Gallery', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', enquiries: 'Enquiries', testimonials: 'Testimonials', settings: 'Settings' }
+  const tabLabels = { dashboard: 'Dashboard', homepage: 'Homepage', gallery: 'Gallery', weddings: 'Weddings', 'couple-shoots': 'Couple Shoots', 'wedding-films': 'Wedding Films', enquiries: 'Enquiries', testimonials: 'Testimonials', packages: 'Packages', settings: 'Settings' }
 
   return (
     <div className="admin-dash">

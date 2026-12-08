@@ -6,6 +6,7 @@ import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
 import path from 'path'
 import bcrypt from 'bcryptjs'
+import { createCanvas } from 'canvas'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 dotenv.config({ path: path.resolve(__dirname, '../.env') })
 import jwt from 'jsonwebtoken'
@@ -16,14 +17,33 @@ const PORT = process.env.PORT || 3002
 
 const allowedOrigins = [process.env.FRONTEND_URL, 'http://localhost:5174', 'http://localhost:5173'].filter(Boolean)
 app.use(cors({
-  origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)),
-  credentials: true
+  origin: (origin, cb) => {
+    if (!origin || allowedOrigins.includes(origin)) return cb(null, true)
+    return cb(new Error('Not allowed by CORS'))
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
 }))
-app.use(helmet())
-app.use(express.json({ limit: '2mb' }))
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+      imgSrc: ["'self'", 'data:', 'https://drive.google.com', 'https://lh3.googleusercontent.com'],
+      connectSrc: ["'self'"],
+      frameSrc: ["'none'"],
+      objectSrc: ["'none'"],
+    }
+  },
+  crossOriginEmbedderPolicy: false,
+}))
+app.use(express.json({ limit: '50kb' }))
 
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { status: 'error', message: 'Too many login attempts, try again in 15 minutes' } })
-const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 200, message: { status: 'error', message: 'Too many requests' } })
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false, message: { status: 'error', message: 'Too many login attempts, try again in 15 minutes' } })
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 100, standardHeaders: true, legacyHeaders: false, message: { status: 'error', message: 'Too many requests' } })
 app.use('/api/', apiLimiter)
 
 const s = v => (typeof v === 'string' ? v.trim().slice(0, 2000) : v)
@@ -33,12 +53,208 @@ const FOLDER_RE = /^[a-zA-Z0-9_-]+$/
 const validSlug = v => typeof v === 'string' && SLUG_RE.test(v)
 const ALLOWED_SETTINGS_KEYS = ['google_drive_api_key', 'site_name', 'contact_email', 'contact_phone', 'instagram_url', 'facebook_url', 'youtube_url']
 
-// ── Auth middleware ───────────────────────────────────────
+const captchaStore = new Map() // captchaId -> { text, expiresAt, attempts }
+const CAPTCHA_TTL = 5 * 60 * 1000 // 5 minutes
+const CAPTCHA_MAX_STORE = 500      // max concurrent captchas
+const CAPTCHA_MAX_ATTEMPTS = 3     // invalidate after 3 wrong tries
+
+const captchaLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, message: { status: 'error', message: 'Too many captcha requests' } })
+
+function generateCaptchaText() {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const lower = 'abcdefghjkmnpqrstuvwxyz'
+  const digits = '23456789'
+  const special = '@#$!%&'
+  const all = upper + lower + digits + special
+  // guarantee at least one of each type
+  const required = [
+    upper[Math.floor(Math.random() * upper.length)],
+    lower[Math.floor(Math.random() * lower.length)],
+    digits[Math.floor(Math.random() * digits.length)],
+    special[Math.floor(Math.random() * special.length)],
+  ]
+  const rest = Array.from({ length: 2 }, () => all[Math.floor(Math.random() * all.length)])
+  return [...required, ...rest].sort(() => Math.random() - 0.5).join('')
+}
+
+function generateCaptchaImage(text) {
+  const width = 200, height = 60
+
+  // ── Step 1: draw on a 2x canvas for sharpness before blur ──
+  const scale = 2
+  const canvas = createCanvas(width * scale, height * scale)
+  const ctx = canvas.getContext('2d')
+
+  // noisy background with gradient
+  const grad = ctx.createLinearGradient(0, 0, width * scale, height * scale)
+  grad.addColorStop(0, '#e8dfd0')
+  grad.addColorStop(0.5, '#f5ede0')
+  grad.addColorStop(1, '#ddd0c0')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, width * scale, height * scale)
+
+  // heavy noise dots
+  for (let i = 0; i < 600; i++) {
+    const r = Math.random() * 180 | 0
+    const g = Math.random() * 180 | 0
+    const b = Math.random() * 180 | 0
+    ctx.fillStyle = `rgba(${r},${g},${b},${(Math.random() * 0.4 + 0.1).toFixed(2)})`
+    ctx.fillRect(Math.random() * width * scale, Math.random() * height * scale, Math.random() * 3 + 1, Math.random() * 3 + 1)
+  }
+
+  // scratch lines (thick + thin)
+  for (let i = 0; i < 18; i++) {
+    const r = Math.random() * 160 | 0
+    const g = Math.random() * 160 | 0
+    const b = Math.random() * 160 | 0
+    ctx.strokeStyle = `rgba(${r},${g},${b},${(Math.random() * 0.5 + 0.2).toFixed(2)})`
+    ctx.lineWidth = Math.random() * 2.5 + 0.5
+    ctx.beginPath()
+    // wavy scratch using bezier
+    const x1 = Math.random() * width * scale
+    const y1 = Math.random() * height * scale
+    const x2 = Math.random() * width * scale
+    const y2 = Math.random() * height * scale
+    const cpx = Math.random() * width * scale
+    const cpy = Math.random() * height * scale
+    ctx.moveTo(x1, y1)
+    ctx.quadraticCurveTo(cpx, cpy, x2, y2)
+    ctx.stroke()
+  }
+
+  // overlapping semi-transparent blobs to obscure background
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = `rgba(${Math.random()*200|0},${Math.random()*200|0},${Math.random()*200|0},0.06)`
+    ctx.beginPath()
+    ctx.ellipse(
+      Math.random() * width * scale, Math.random() * height * scale,
+      Math.random() * 60 + 20, Math.random() * 30 + 10,
+      Math.random() * Math.PI, 0, Math.PI * 2
+    )
+    ctx.fill()
+  }
+
+  // ── Step 2: draw each character with heavy distortion ──
+  ctx.textBaseline = 'middle'
+  const charW = (width * scale) / (text.length + 1)
+  for (let i = 0; i < text.length; i++) {
+    ctx.save()
+    // random font size per char
+    const fontSize = (Math.random() * 10 + 26) * scale
+    ctx.font = `${Math.random() > 0.5 ? 'bold' : 'italic bold'} ${fontSize}px monospace`
+    // random dark color
+    ctx.fillStyle = `hsl(${Math.random() * 360 | 0},${Math.random() * 40 + 40}%,${Math.random() * 20 + 15}%)`
+    // position with vertical jitter
+    const x = charW * (i + 0.7) + (Math.random() * 10 - 5) * scale
+    const y = (height * scale) / 2 + (Math.random() * 14 - 7) * scale
+    ctx.translate(x, y)
+    // strong rotation
+    ctx.rotate((Math.random() - 0.5) * 0.7)
+    // skew
+    ctx.transform(1, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.3, 1, 0, 0)
+    // draw char with stroke for extra weight
+    ctx.strokeStyle = `hsl(${Math.random() * 360 | 0},30%,10%)`
+    ctx.lineWidth = scale * 0.5
+    ctx.strokeText(text[i], 0, 0)
+    ctx.fillText(text[i], 0, 0)
+    ctx.restore()
+  }
+
+  // ── Step 3: overlay fine scratch grid on top of text ──
+  for (let i = 0; i < 10; i++) {
+    ctx.strokeStyle = `rgba(80,60,40,${(Math.random() * 0.25 + 0.05).toFixed(2)})`
+    ctx.lineWidth = 0.8
+    ctx.beginPath()
+    ctx.moveTo(0, Math.random() * height * scale)
+    ctx.lineTo(width * scale, Math.random() * height * scale)
+    ctx.stroke()
+  }
+
+  // ── Step 4: downscale to final size (acts as blur/anti-alias) ──
+  const out = createCanvas(width, height)
+  const octx = out.getContext('2d')
+  octx.drawImage(canvas, 0, 0, width, height)
+
+  // ── Step 5: pixel-level blur pass (box blur 1px) ──
+  const imgData = octx.getImageData(0, 0, width, height)
+  const d = imgData.data
+  const w = width
+  const blurred = new Uint8ClampedArray(d)
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = (y * w + x) * 4
+      for (let c = 0; c < 3; c++) {
+        blurred[idx + c] = (
+          d[idx + c] +
+          d[((y - 1) * w + x) * 4 + c] +
+          d[((y + 1) * w + x) * 4 + c] +
+          d[(y * w + x - 1) * 4 + c] +
+          d[(y * w + x + 1) * 4 + c]
+        ) / 5
+      }
+      blurred[idx + 3] = 255
+    }
+  }
+  octx.putImageData(new (imgData.constructor)(blurred, width, height), 0, 0)
+
+  return out.toDataURL('image/jpeg', 0.82)
+}
+
+function cleanExpiredCaptchas() {
+  const now = Date.now()
+  for (const [id, val] of captchaStore)
+    if (val.expiresAt < now) captchaStore.delete(id)
+}
+
+// ── Captcha routes (public) ───────────────────────────────
+app.get('/api/captcha', captchaLimiter, (req, res) => {
+  cleanExpiredCaptchas()
+  if (captchaStore.size >= CAPTCHA_MAX_STORE) {
+    // evict oldest entry
+    const firstKey = captchaStore.keys().next().value
+    captchaStore.delete(firstKey)
+  }
+  const text = generateCaptchaText()
+  const captchaId = Math.random().toString(36).slice(2) + Date.now().toString(36)
+  captchaStore.set(captchaId, { text, expiresAt: Date.now() + CAPTCHA_TTL, attempts: 0 })
+  const captchaImage = generateCaptchaImage(text)
+  res.json({ status: 'success', data: { captchaId, captchaImage } })
+})
+
+app.post('/api/verify-captcha', captchaLimiter, (req, res) => {
+  const { captchaId, captchaText } = req.body
+  if (!captchaId || !captchaText)
+    return res.status(400).json({ status: 'error', message: 'captchaId and captchaText are required' })
+  const entry = captchaStore.get(captchaId)
+  if (!entry || entry.expiresAt < Date.now()) {
+    captchaStore.delete(captchaId)
+    return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' })
+  }
+  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) {
+    captchaStore.delete(captchaId)
+    return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' })
+  }
+  const valid = entry.text === captchaText.trim()
+  if (!valid) {
+    entry.attempts++
+    const remaining = CAPTCHA_MAX_ATTEMPTS - entry.attempts
+    if (remaining <= 0) {
+      captchaStore.delete(captchaId)
+      return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' })
+    }
+    return res.status(400).json({ status: 'error', message: `Invalid CAPTCHA. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining` })
+  }
+  res.json({ status: 'success', data: { success: true } })
+})
+
+
 function authMiddleware(req, res, next) {
-  const token = req.headers.authorization?.split(' ')[1]
-  if (!token) return res.status(401).json({ status: 'error', message: 'No token provided' })
+  const authHeader = req.headers.authorization
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ status: 'error', message: 'No token provided' })
+  const token = authHeader.split(' ')[1]
+  if (!process.env.JWT_SECRET) return res.status(500).json({ status: 'error', message: 'Server misconfiguration' })
   try {
-    req.admin = jwt.verify(token, process.env.JWT_SECRET)
+    req.admin = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] })
     next()
   } catch {
     res.status(401).json({ status: 'error', message: 'Invalid or expired token' })
@@ -46,31 +262,44 @@ function authMiddleware(req, res, next) {
 }
 
 // ── Health check ─────────────────────────────────────────
-app.get('/api/test', authMiddleware, async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT 1 + 1 AS result')
-    res.json({ status: 'success', message: '✅ Admin API & DB working!', db_result: rows[0].result })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
-})
+app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 
 // ── Login ─────────────────────────────────────────────────
 app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
-  const { username, password } = req.body
+  const { username, password, captchaId, captchaText } = req.body
   if (!username || !password)
     return res.status(400).json({ status: 'error', message: 'Username and password are required' })
+  if (!captchaId || !captchaText)
+    return res.status(400).json({ status: 'error', message: 'CAPTCHA is required' })
+  const entry = captchaStore.get(captchaId)
+  if (!entry || entry.expiresAt < Date.now()) {
+    captchaStore.delete(captchaId)
+    return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' })
+  }
+  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) {
+    captchaStore.delete(captchaId)
+    return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' })
+  }
+  if (entry.text !== captchaText.trim()) {
+    entry.attempts++
+    const remaining = CAPTCHA_MAX_ATTEMPTS - entry.attempts
+    captchaStore.delete(captchaId)
+    return res.status(400).json({ status: 'error', message: remaining > 0 ? `Invalid CAPTCHA. Please refresh and try again` : 'Too many failed attempts, please refresh CAPTCHA' })
+  }
+  captchaStore.delete(captchaId)
   try {
-    const [rows] = await pool.query('SELECT * FROM admins WHERE username = ?', [username])
-    if (!rows.length) return res.status(401).json({ status: 'error', message: 'Invalid username or password' })
+    const [rows] = await pool.query('SELECT id, username, email, password FROM admins WHERE username = ?', [username.trim().slice(0, 100)])
     const admin = rows[0]
-    const match = await bcrypt.compare(password, admin.password)
-    if (!match) return res.status(401).json({ status: 'error', message: 'Invalid username or password' })
+    const hash = admin?.password || '$2a$10$invalidhashpaddinginvalidhashpaddinginvalidhashpadding00'
+    const match = await bcrypt.compare(password, hash)
+    if (!admin || !match) return res.status(401).json({ status: 'error', message: 'Invalid username or password' })
     const token = jwt.sign(
       { id: admin.id, username: admin.username, email: admin.email },
       process.env.JWT_SECRET,
-      { expiresIn: '8h' }
+      { expiresIn: '30m', algorithm: 'HS256' }
     )
     res.json({ status: 'success', token, admin: { id: admin.id, username: admin.username, email: admin.email } })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.get('/api/admin/me', authMiddleware, (req, res) => {
@@ -388,6 +617,51 @@ app.delete('/api/homepage/:id', authMiddleware, async (req, res) => {
   } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
 })
 
+// ── Packages ─────────────────────────────────────────────
+app.get('/api/packages', authMiddleware, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM packages ORDER BY created_at DESC')
+    res.json({ status: 'success', data: rows })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.post('/api/packages', authMiddleware, async (req, res) => {
+  const { package_type, shoot_type, price, package_includes } = req.body
+  if (!package_type || !shoot_type || !price || !package_includes)
+    return res.status(400).json({ status: 'error', message: 'All fields are required' })
+  try {
+    const [result] = await pool.query(
+      'INSERT INTO packages (package_type, shoot_type, price, package_includes) VALUES (?, ?, ?, ?)',
+      [s(package_type), s(shoot_type), parseFloat(price), s(package_includes)]
+    )
+    res.status(201).json({ status: 'success', id: result.insertId })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.put('/api/packages/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
+  const { package_type, shoot_type, price, package_includes } = req.body
+  if (!package_type || !shoot_type || !price || !package_includes)
+    return res.status(400).json({ status: 'error', message: 'All fields are required' })
+  try {
+    await pool.query(
+      'UPDATE packages SET package_type=?, shoot_type=?, price=?, package_includes=? WHERE id=?',
+      [s(package_type), s(shoot_type), parseFloat(price), s(package_includes), id]
+    )
+    res.json({ status: 'success' })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
+app.delete('/api/packages/:id', authMiddleware, async (req, res) => {
+  const id = toInt(req.params.id)
+  if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
+  try {
+    await pool.query('DELETE FROM packages WHERE id=?', [id])
+    res.json({ status: 'success' })
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+})
+
 // ── Seed ──────────────────────────────────────────────────
 async function seedAdmin() {
   try {
@@ -406,3 +680,7 @@ app.listen(PORT, async () => {
 })
 
 export default app
+
+
+app.use((req, res) = status: 'error', message: 'Not found' }))
+app.use((err, req, res, next) = console.error(err.message); res.status(500).json({ status: 'error', message: 'Internal server error' }) })

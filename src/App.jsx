@@ -10,6 +10,7 @@ import AdminWeddingFilms from './pages/admin/AdminWeddingFilms'
 import AdminSettings from './pages/admin/AdminSettings'
 import AdminGallery from './pages/admin/AdminGallery'
 import AdminHomePage from './pages/admin/AdminHomePage'
+import AdminPackages from './pages/admin/AdminPackages'
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
           <Route path="settings" element={<AdminSettings />} />
           <Route path="gallery" element={<AdminGallery />} />
           <Route path="homepage" element={<AdminHomePage />} />
+          <Route path="packages" element={<AdminPackages />} />
         </Route>
       </Routes>
     </BrowserRouter>

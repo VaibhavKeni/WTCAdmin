@@ -7,9 +7,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const isProduction = process.env.NODE_ENV === 'production'
 
 // On Vercel, env vars are injected automatically — no file needed
-// Locally, load from .env.local
+// Locally, load from .env.local (override so server.js root .env doesn't block it)
 if (!isProduction) {
-  dotenv.config({ path: path.resolve(__dirname, '.env.local') })
+  dotenv.config({ path: path.resolve(__dirname, '.env'), override: true })
 }
 
 const pool = mysql.createPool({

@@ -353,3 +353,94 @@
   .admin-login-card { padding: 44px 32px; }
   .login-logo-img { height: 64px; }
 }
+
+/* ── Captcha ─────────────────────────────────────────────── */
+.captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.captcha-img-box {
+  width: 160px;
+  height: 50px;
+  border: 1px solid rgba(184,137,42,0.25);
+  border-radius: 3px;
+  overflow: hidden;
+  background: #f9f5ec;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.captcha-img-box img {
+  width: 160px;
+  height: 50px;
+  object-fit: fill;
+  display: block;
+}
+
+.captcha-loading {
+  font-size: 0.75rem;
+  color: #c0a880;
+}
+
+.captcha-refresh {
+  width: 40px;
+  height: 40px;
+  border-radius: 3px;
+  border: 1px solid rgba(184,137,42,0.25);
+  background: rgba(255,255,255,0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #b8892a;
+  flex-shrink: 0;
+  transition: all 0.2s;
+  padding: 0;
+}
+
+.captcha-refresh:hover:not(:disabled) {
+  background: #fff8ec;
+  border-color: #b8892a;
+}
+
+.captcha-refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.captcha-error {
+  font-size: 0.78rem;
+  color: #c04040;
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.captcha-hint {
+  font-size: 0.68rem;
+  color: #b0a080;
+  margin-top: 5px;
+  letter-spacing: 0.2px;
+}
+
+/* ── Captcha error input highlight ───────────────────────── */
+.captcha-input-error {
+  border-color: rgba(200,60,60,0.5) !important;
+  background: rgba(255,245,245,0.85) !important;
+  box-shadow: 0 0 0 3px rgba(200,60,60,0.08) !important;
+}
+
+@keyframes captchaShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+.captcha-shake {
+  animation: captchaShake 0.4s ease;
+}
