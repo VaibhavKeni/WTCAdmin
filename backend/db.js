@@ -23,15 +23,4 @@ const pool = mysql.createPool({
   ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
 })
 
-pool.getConnection()
-  .then(conn => {
-    console.log(`✅ DB connected [${isProduction ? 'PRODUCTION' : 'LOCAL'}] → ${process.env.DB_HOST}/${process.env.DB_NAME}`)
-    conn.release()
-  })
-  .catch(err => {
-    console.error(`❌ DB connection failed → ${err.message}`)
-    console.error(`❌ DB config → host:${process.env.DB_HOST} port:${process.env.DB_PORT} user:${process.env.DB_USER} db:${process.env.DB_NAME}`)
-    console.error(err)
-  })
-
 export default pool
