@@ -6,10 +6,11 @@ import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
 import path from 'path'
 import bcrypt from 'bcryptjs'
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-dotenv.config({ path: path.resolve(__dirname, '../.env') })
 import jwt from 'jsonwebtoken'
 import pool from './db.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+dotenv.config({ path: path.resolve(__dirname, '../.env') })
 
 const app = express()
 const PORT = process.env.PORT || 3002
@@ -43,6 +44,7 @@ app.use(express.json({ limit: '50kb' }))
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false, message: { status: 'error', message: 'Too many login attempts, try again in 15 minutes' } })
 const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 100, standardHeaders: true, legacyHeaders: false, message: { status: 'error', message: 'Too many requests' } })
+const captchaLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, message: { status: 'error', message: 'Too many captcha requests' } })
 app.use('/api/', apiLimiter)
 
 const s = v => (typeof v === 'string' ? v.trim().slice(0, 2000) : v)
@@ -52,12 +54,10 @@ const FOLDER_RE = /^[a-zA-Z0-9_-]+$/
 const validSlug = v => typeof v === 'string' && SLUG_RE.test(v)
 const ALLOWED_SETTINGS_KEYS = ['google_drive_api_key', 'site_name', 'contact_email', 'contact_phone', 'instagram_url', 'facebook_url', 'youtube_url']
 
-const captchaStore = new Map() // captchaId -> { text, expiresAt, attempts }
-const CAPTCHA_TTL = 5 * 60 * 1000 // 5 minutes
-const CAPTCHA_MAX_STORE = 500      // max concurrent captchas
-const CAPTCHA_MAX_ATTEMPTS = 3     // invalidate after 3 wrong tries
-
-const captchaLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, message: { status: 'error', message: 'Too many captcha requests' } })
+const captchaStore = new Map()
+const CAPTCHA_TTL = 5 * 60 * 1000
+const CAPTCHA_MAX_STORE = 500
+const CAPTCHA_MAX_ATTEMPTS = 3
 
 function generateCaptchaText() {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -77,31 +77,26 @@ function generateCaptchaText() {
 
 function rand(min, max) { return Math.random() * (max - min) + min }
 function randInt(min, max) { return Math.floor(rand(min, max)) }
-function randColor(minL = 10, maxL = 35) { return `hsl(${randInt(0,360)},${randInt(40,70)}%,${randInt(minL,maxL)}%)` }
+function randColor(minL = 10, maxL = 35) { return `hsl(${randInt(0, 360)},${randInt(40, 70)}%,${randInt(minL, maxL)}%)` }
 
 function generateCaptchaImage(text) {
   const W = 200, H = 60
   const noiseLines = Array.from({ length: 12 }, () =>
-    `<line x1="${rand(0,W)}" y1="${rand(0,H)}" x2="${rand(0,W)}" y2="${rand(0,H)}" stroke="${randColor(50,80)}" stroke-width="${rand(0.5,2)}" opacity="${rand(0.3,0.6)}"/>`
+    `<line x1="${rand(0,W).toFixed(1)}" y1="${rand(0,H).toFixed(1)}" x2="${rand(0,W).toFixed(1)}" y2="${rand(0,H).toFixed(1)}" stroke="${randColor(50,80)}" stroke-width="${rand(0.5,2).toFixed(1)}" opacity="${rand(0.3,0.6).toFixed(2)}"/>`
   ).join('')
   const noiseDots = Array.from({ length: 120 }, () =>
-    `<circle cx="${rand(0,W)}" cy="${rand(0,H)}" r="${rand(0.5,2.5)}" fill="${randColor(30,70)}" opacity="${rand(0.2,0.7)}"/>`
+    `<circle cx="${rand(0,W).toFixed(1)}" cy="${rand(0,H).toFixed(1)}" r="${rand(0.5,2.5).toFixed(1)}" fill="${randColor(30,70)}" opacity="${rand(0.2,0.7).toFixed(2)}"/>`
   ).join('')
   const chars = text.split('').map((ch, i) => {
     const x = 18 + i * 28 + rand(-3, 3)
     const y = H / 2 + rand(-6, 6)
-    const rotate = rand(-25, 25)
+    const rotate = rand(-25, 25).toFixed(1)
     const size = randInt(20, 28)
-    const skewX = rand(-15, 15)
-    return `<text x="${x}" y="${y}" font-family="monospace" font-size="${size}" font-weight="bold" fill="${randColor()}" transform="rotate(${rotate},${x},${y}) skewX(${skewX})" dominant-baseline="middle">${ch}</text>`
+    const skewX = rand(-15, 15).toFixed(1)
+    const escaped = ch.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="monospace" font-size="${size}" font-weight="bold" fill="${randColor()}" transform="rotate(${rotate},${x.toFixed(1)},${y.toFixed(1)}) skewX(${skewX})" dominant-baseline="middle">${escaped}</text>`
   }).join('')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
-    <defs><filter id="blur"><feGaussianBlur stdDeviation="0.6"/></filter></defs>
-    <rect width="${W}" height="${H}" fill="#ede8df"/>
-    <rect width="${W}" height="${H}" fill="url(#noise)" opacity="0.05"/>
-    ${noiseLines}${noiseDots}
-    <g filter="url(#blur)">${chars}</g>
-  </svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ede8df"/>${noiseLines}${noiseDots}<g filter="url(#b)">${chars}</g><defs><filter id="b"><feGaussianBlur stdDeviation="0.5"/></filter></defs></svg>`
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
 }
 
@@ -110,48 +105,6 @@ function cleanExpiredCaptchas() {
   for (const [id, val] of captchaStore)
     if (val.expiresAt < now) captchaStore.delete(id)
 }
-
-// Ã¢â€â‚¬Ã¢â€â‚¬ Captcha routes (public) Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-app.get('/api/captcha', captchaLimiter, (req, res) => {
-  cleanExpiredCaptchas()
-  if (captchaStore.size >= CAPTCHA_MAX_STORE) {
-    // evict oldest entry
-    const firstKey = captchaStore.keys().next().value
-    captchaStore.delete(firstKey)
-  }
-  const text = generateCaptchaText()
-  const captchaId = Math.random().toString(36).slice(2) + Date.now().toString(36)
-  captchaStore.set(captchaId, { text, expiresAt: Date.now() + CAPTCHA_TTL, attempts: 0 })
-  const captchaImage = generateCaptchaImage(text)
-  res.json({ status: 'success', data: { captchaId, captchaImage } })
-})
-
-app.post('/api/verify-captcha', captchaLimiter, (req, res) => {
-  const { captchaId, captchaText } = req.body
-  if (!captchaId || !captchaText)
-    return res.status(400).json({ status: 'error', message: 'captchaId and captchaText are required' })
-  const entry = captchaStore.get(captchaId)
-  if (!entry || entry.expiresAt < Date.now()) {
-    captchaStore.delete(captchaId)
-    return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' })
-  }
-  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) {
-    captchaStore.delete(captchaId)
-    return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' })
-  }
-  const valid = entry.text === captchaText.trim()
-  if (!valid) {
-    entry.attempts++
-    const remaining = CAPTCHA_MAX_ATTEMPTS - entry.attempts
-    if (remaining <= 0) {
-      captchaStore.delete(captchaId)
-      return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' })
-    }
-    return res.status(400).json({ status: 'error', message: `Invalid CAPTCHA. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining` })
-  }
-  res.json({ status: 'success', data: { success: true } })
-})
-
 
 function authMiddleware(req, res, next) {
   const authHeader = req.headers.authorization
@@ -166,30 +119,53 @@ function authMiddleware(req, res, next) {
   }
 }
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Health check Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
+// -- Captcha --
+app.get('/api/captcha', captchaLimiter, (req, res) => {
+  try {
+    cleanExpiredCaptchas()
+    if (captchaStore.size >= CAPTCHA_MAX_STORE) captchaStore.delete(captchaStore.keys().next().value)
+    const text = generateCaptchaText()
+    const captchaId = Math.random().toString(36).slice(2) + Date.now().toString(36)
+    captchaStore.set(captchaId, { text, expiresAt: Date.now() + CAPTCHA_TTL, attempts: 0 })
+    const captchaImage = generateCaptchaImage(text)
+    res.json({ status: 'success', data: { captchaId, captchaImage } })
+  } catch (err) {
+    console.error('Captcha error:', err.message)
+    res.status(500).json({ status: 'error', message: 'Internal server error' })
+  }
+})
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Login Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
-  const { username, password, captchaId, captchaText } = req.body
-  if (!username || !password)
-    return res.status(400).json({ status: 'error', message: 'Username and password are required' })
-  if (!captchaId || !captchaText)
-    return res.status(400).json({ status: 'error', message: 'CAPTCHA is required' })
+app.post('/api/verify-captcha', captchaLimiter, (req, res) => {
+  const { captchaId, captchaText } = req.body
+  if (!captchaId || !captchaText) return res.status(400).json({ status: 'error', message: 'captchaId and captchaText are required' })
   const entry = captchaStore.get(captchaId)
-  if (!entry || entry.expiresAt < Date.now()) {
-    captchaStore.delete(captchaId)
-    return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' })
-  }
-  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) {
-    captchaStore.delete(captchaId)
-    return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' })
-  }
-  if (entry.text !== captchaText.trim()) {
+  if (!entry || entry.expiresAt < Date.now()) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' }) }
+  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' }) }
+  const valid = entry.text === captchaText.trim()
+  if (!valid) {
     entry.attempts++
     const remaining = CAPTCHA_MAX_ATTEMPTS - entry.attempts
+    if (remaining <= 0) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' }) }
+    return res.status(400).json({ status: 'error', message: `Invalid CAPTCHA. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining` })
+  }
+  res.json({ status: 'success', data: { success: true } })
+})
+
+// -- Health --
+app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
+
+// -- Login --
+app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
+  const { username, password, captchaId, captchaText } = req.body
+  if (!username || !password) return res.status(400).json({ status: 'error', message: 'Username and password are required' })
+  if (!captchaId || !captchaText) return res.status(400).json({ status: 'error', message: 'CAPTCHA is required' })
+  const entry = captchaStore.get(captchaId)
+  if (!entry || entry.expiresAt < Date.now()) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' }) }
+  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' }) }
+  if (entry.text !== captchaText.trim()) {
+    entry.attempts++
     captchaStore.delete(captchaId)
-    return res.status(400).json({ status: 'error', message: remaining > 0 ? `Invalid CAPTCHA. Please refresh and try again` : 'Too many failed attempts, please refresh CAPTCHA' })
+    return res.status(400).json({ status: 'error', message: 'Invalid CAPTCHA. Please refresh and try again' })
   }
   captchaStore.delete(captchaId)
   try {
@@ -198,25 +174,19 @@ app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
     const hash = admin?.password || '$2a$10$invalidhashpaddinginvalidhashpaddinginvalidhashpadding00'
     const match = await bcrypt.compare(password, hash)
     if (!admin || !match) return res.status(401).json({ status: 'error', message: 'Invalid username or password' })
-    const token = jwt.sign(
-      { id: admin.id, username: admin.username, email: admin.email },
-      process.env.JWT_SECRET,
-      { expiresIn: '30m', algorithm: 'HS256' }
-    )
+    const token = jwt.sign({ id: admin.id, username: admin.username, email: admin.email }, process.env.JWT_SECRET, { expiresIn: '30m', algorithm: 'HS256' })
     res.json({ status: 'success', token, admin: { id: admin.id, username: admin.username, email: admin.email } })
   } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-app.get('/api/admin/me', authMiddleware, (req, res) => {
-  res.json({ status: 'success', admin: req.admin })
-})
+app.get('/api/admin/me', authMiddleware, (req, res) => res.json({ status: 'success', admin: req.admin }))
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Settings Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Settings --
 app.get('/api/settings', authMiddleware, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT `key`, `value` FROM settings')
     res.json({ status: 'success', data: Object.fromEntries(rows.map(r => [r.key, r.value])) })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.put('/api/settings', authMiddleware, async (req, res) => {
@@ -226,10 +196,10 @@ app.put('/api/settings', authMiddleware, async (req, res) => {
       await pool.query('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value`=?', [key, s(value), s(value)])
     }
     res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Drive Photos Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Drive Photos --
 app.get('/api/drive-photos', authMiddleware, async (req, res) => {
   const { folderId } = req.query
   if (!folderId) return res.status(400).json({ status: 'error', message: 'folderId required' })
@@ -247,38 +217,32 @@ app.get('/api/drive-photos', authMiddleware, async (req, res) => {
     const r = await fetch(apiUrl.toString())
     const data = await r.json()
     if (data.error) return res.status(400).json({ status: 'error', message: data.error.message })
-    const photos = (data.files || []).map(f => ({
-      thumb: `https://drive.google.com/thumbnail?id=${f.id}&sz=w200`,
-      full: `https://drive.google.com/thumbnail?id=${f.id}&sz=w1600`,
-      id: f.id
-    }))
+    const photos = (data.files || []).map(f => ({ thumb: `https://drive.google.com/thumbnail?id=${f.id}&sz=w200`, full: `https://drive.google.com/thumbnail?id=${f.id}&sz=w1600`, id: f.id }))
     res.json({ status: 'success', photos })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Enquiries Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Enquiries --
 app.get('/api/enquiries', authMiddleware, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM enquiries ORDER BY created_at DESC')
     res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/enquiries/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM enquiries WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM enquiries WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Testimonials Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Testimonials --
 app.get('/api/testimonials', authMiddleware, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM testimonials ORDER BY created_at DESC')
     res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.post('/api/testimonials', authMiddleware, async (req, res) => {
@@ -287,7 +251,7 @@ app.post('/api/testimonials', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query('INSERT INTO testimonials (names, location, text) VALUES (?, ?, ?)', [s(names), s(location) || null, s(text)])
     res.status(201).json({ status: 'success', id: result.insertId })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.put('/api/testimonials/:id', authMiddleware, async (req, res) => {
@@ -298,24 +262,20 @@ app.put('/api/testimonials/:id', authMiddleware, async (req, res) => {
   try {
     await pool.query('UPDATE testimonials SET names=?, location=?, text=? WHERE id=?', [s(names), s(location) || null, s(text), id])
     res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/testimonials/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM testimonials WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM testimonials WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Weddings Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Weddings --
 app.get('/api/weddings', authMiddleware, async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT * FROM weddings ORDER BY created_at DESC')
-    res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { const [rows] = await pool.query('SELECT * FROM weddings ORDER BY created_at DESC'); res.json({ status: 'success', data: rows }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.post('/api/weddings', authMiddleware, async (req, res) => {
@@ -324,10 +284,9 @@ app.post('/api/weddings', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query(
       'INSERT INTO weddings (slug, names, location, event_date, cover, photos, drive_folder_link) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE names=VALUES(names), location=VALUES(location), event_date=VALUES(event_date), cover=VALUES(cover), photos=VALUES(photos), drive_folder_link=VALUES(drive_folder_link)',
-      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null]
-    )
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null])
     res.status(201).json({ status: 'success', id: result.insertId })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.get('/api/weddings/by-slug/:slug', authMiddleware, async (req, res) => {
@@ -336,7 +295,7 @@ app.get('/api/weddings/by-slug/:slug', authMiddleware, async (req, res) => {
     const [rows] = await pool.query('SELECT * FROM weddings WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
     res.json({ status: 'success', data: rows[0] })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.put('/api/weddings/:id', authMiddleware, async (req, res) => {
@@ -349,24 +308,20 @@ app.put('/api/weddings/:id', authMiddleware, async (req, res) => {
     await pool.query('UPDATE weddings SET slug=?, names=?, location=?, event_date=?, cover=?, photos=?, drive_folder_link=? WHERE id=?',
       [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photosJson, folderLink, id])
     res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/weddings/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM weddings WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM weddings WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Couple Shoots Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Couple Shoots --
 app.get('/api/couple-shoots', authMiddleware, async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT * FROM couple_shoots ORDER BY created_at DESC')
-    res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { const [rows] = await pool.query('SELECT * FROM couple_shoots ORDER BY created_at DESC'); res.json({ status: 'success', data: rows }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.post('/api/couple-shoots', authMiddleware, async (req, res) => {
@@ -375,10 +330,9 @@ app.post('/api/couple-shoots', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query(
       'INSERT INTO couple_shoots (slug, names, location, event_date, cover, photos, drive_folder_link) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE names=VALUES(names), location=VALUES(location), event_date=VALUES(event_date), cover=VALUES(cover), photos=VALUES(photos), drive_folder_link=VALUES(drive_folder_link)',
-      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null]
-    )
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null])
     res.status(201).json({ status: 'success', id: result.insertId })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.get('/api/couple-shoots/by-slug/:slug', authMiddleware, async (req, res) => {
@@ -387,7 +341,7 @@ app.get('/api/couple-shoots/by-slug/:slug', authMiddleware, async (req, res) => 
     const [rows] = await pool.query('SELECT * FROM couple_shoots WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
     res.json({ status: 'success', data: rows[0] })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.put('/api/couple-shoots/:id', authMiddleware, async (req, res) => {
@@ -400,24 +354,20 @@ app.put('/api/couple-shoots/:id', authMiddleware, async (req, res) => {
     await pool.query('UPDATE couple_shoots SET slug=?, names=?, location=?, event_date=?, cover=?, photos=?, drive_folder_link=? WHERE id=?',
       [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, photosJson, folderLink, id])
     res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/couple-shoots/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM couple_shoots WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM couple_shoots WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Wedding Films Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Wedding Films --
 app.get('/api/wedding-films', authMiddleware, async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT * FROM wedding_films ORDER BY created_at DESC')
-    res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { const [rows] = await pool.query('SELECT * FROM wedding_films ORDER BY created_at DESC'); res.json({ status: 'success', data: rows }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.post('/api/wedding-films', authMiddleware, async (req, res) => {
@@ -426,10 +376,9 @@ app.post('/api/wedding-films', authMiddleware, async (req, res) => {
   try {
     const [result] = await pool.query(
       'INSERT INTO wedding_films (slug, names, location, event_date, cover, duration, films, photos, drive_folder_link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE names=VALUES(names), location=VALUES(location), event_date=VALUES(event_date), cover=VALUES(cover), duration=VALUES(duration), films=VALUES(films), photos=VALUES(photos), drive_folder_link=VALUES(drive_folder_link)',
-      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, s(duration) || null, films ? JSON.stringify(films) : null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null]
-    )
+      [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, s(duration) || null, films ? JSON.stringify(films) : null, photos ? JSON.stringify(photos) : null, s(drive_folder_link) || null])
     res.status(201).json({ status: 'success', id: result.insertId })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.get('/api/wedding-films/by-slug/:slug', authMiddleware, async (req, res) => {
@@ -438,7 +387,7 @@ app.get('/api/wedding-films/by-slug/:slug', authMiddleware, async (req, res) => 
     const [rows] = await pool.query('SELECT * FROM wedding_films WHERE slug=?', [req.params.slug])
     if (!rows.length) return res.status(404).json({ status: 'error', message: 'Not found' })
     res.json({ status: 'success', data: rows[0] })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.put('/api/wedding-films/:id', authMiddleware, async (req, res) => {
@@ -452,56 +401,42 @@ app.put('/api/wedding-films/:id', authMiddleware, async (req, res) => {
     await pool.query('UPDATE wedding_films SET slug=?, names=?, location=?, event_date=?, cover=?, duration=?, films=?, photos=?, drive_folder_link=? WHERE id=?',
       [s(slug), s(names), s(location) || null, event_date || null, s(cover) || null, s(duration) || null, filmsJson, photosJson, folderLink, id])
     res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/wedding-films/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM wedding_films WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM wedding_films WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Gallery Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Gallery --
 app.get('/api/gallery', authMiddleware, async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT * FROM gallery')
-    res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { const [rows] = await pool.query('SELECT * FROM gallery'); res.json({ status: 'success', data: rows }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.post('/api/gallery', authMiddleware, async (req, res) => {
   const { drive_folder_link } = req.body
   if (!drive_folder_link) return res.status(400).json({ status: 'error', message: 'drive_folder_link is required' })
   try {
-    const [result] = await pool.query(
-      'INSERT INTO gallery (drive_folder_link) VALUES (?)',
-      [s(drive_folder_link)]
-    )
+    const [result] = await pool.query('INSERT INTO gallery (drive_folder_link) VALUES (?)', [s(drive_folder_link)])
     res.status(201).json({ status: 'success', id: result.insertId })
-  } catch (err) {
-    console.error('Gallery INSERT error:', err.code, err.message, err.sqlMessage)
-    res.status(500).json({ status: 'error', message: err.sqlMessage || err.message, code: err.code })
-  }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/gallery/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM gallery WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM gallery WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Homepage Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Homepage --
 app.get('/api/homepage', authMiddleware, async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT * FROM homepage')
-    res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { const [rows] = await pool.query('SELECT * FROM homepage'); res.json({ status: 'success', data: rows }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.post('/api/homepage', authMiddleware, async (req, res) => {
@@ -510,64 +445,61 @@ app.post('/api/homepage', authMiddleware, async (req, res) => {
   try {
     await pool.query('INSERT INTO homepage (drive_folder_link) VALUES (?)', [s(drive_folder_link)])
     res.status(201).json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/homepage/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM homepage WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM homepage WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Packages Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- Packages --
 app.get('/api/packages', authMiddleware, async (req, res) => {
-  try {
-    const [rows] = await pool.query('SELECT * FROM packages ORDER BY created_at DESC')
-    res.json({ status: 'success', data: rows })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { const [rows] = await pool.query('SELECT * FROM packages ORDER BY created_at DESC'); res.json({ status: 'success', data: rows }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.post('/api/packages', authMiddleware, async (req, res) => {
   const { package_type, shoot_type, price, package_includes } = req.body
-  if (!package_type || !shoot_type || !price || !package_includes)
+  if (!package_type || !shoot_type || price === undefined || price === '' || !package_includes)
     return res.status(400).json({ status: 'error', message: 'All fields are required' })
   try {
-    const [result] = await pool.query(
-      'INSERT INTO packages (package_type, shoot_type, price, package_includes) VALUES (?, ?, ?, ?)',
-      [s(package_type), s(shoot_type), parseFloat(price), s(package_includes)]
-    )
+    const [result] = await pool.query('INSERT INTO packages (package_type, shoot_type, price, package_includes) VALUES (?, ?, ?, ?)',
+      [s(package_type), s(shoot_type), parseFloat(price), s(package_includes)])
     res.status(201).json({ status: 'success', id: result.insertId })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.put('/api/packages/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
   const { package_type, shoot_type, price, package_includes } = req.body
-  if (!package_type || !shoot_type || !price || !package_includes)
+  if (!package_type || !shoot_type || price === undefined || price === '' || !package_includes)
     return res.status(400).json({ status: 'error', message: 'All fields are required' })
   try {
-    await pool.query(
-      'UPDATE packages SET package_type=?, shoot_type=?, price=?, package_includes=? WHERE id=?',
-      [s(package_type), s(shoot_type), parseFloat(price), s(package_includes), id]
-    )
+    await pool.query('UPDATE packages SET package_type=?, shoot_type=?, price=?, package_includes=? WHERE id=?',
+      [s(package_type), s(shoot_type), parseFloat(price), s(package_includes), id])
     res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
 app.delete('/api/packages/:id', authMiddleware, async (req, res) => {
   const id = toInt(req.params.id)
   if (!id) return res.status(400).json({ status: 'error', message: 'Invalid ID' })
-  try {
-    await pool.query('DELETE FROM packages WHERE id=?', [id])
-    res.json({ status: 'success' })
-  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+  try { await pool.query('DELETE FROM packages WHERE id=?', [id]); res.json({ status: 'success' }) }
+  catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
 })
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ Seed Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// -- 404 & Error handlers --
+app.use((req, res) => res.status(404).json({ status: 'error', message: 'Not found' }))
+app.use((err, req, res, next) => {
+  console.error(err.message)
+  res.status(500).json({ status: 'error', message: 'Internal server error' })
+})
+
+// -- Seed & Start --
 async function seedAdmin() {
   try {
     const [rows] = await pool.query('SELECT id FROM admins WHERE username = ?', [process.env.ADMIN_USERNAME])
@@ -579,14 +511,8 @@ async function seedAdmin() {
   } catch (err) { console.error('Seed error:', err.message) }
 }
 
-app.use((req, res) => res.status(404).json({ status: 'error', message: 'Not found' }))
-app.use((err, req, res, next) => {
-  console.error(err.message)
-  res.status(500).json({ status: 'error', message: 'Internal server error' })
-})
-
 app.listen(PORT, async () => {
-  console.log(`✅ Admin API running at http://localhost:${PORT}`)
+  console.log(`Admin API running at http://localhost:${PORT}`)
   await seedAdmin()
 })
 
