@@ -533,6 +533,7 @@ app.use((err, req, res, next) => {
 
 // -- Seed & Start --
 async function seedAdmin() {
+  if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD || !process.env.ADMIN_EMAIL) return
   try {
     const [rows] = await pool.query('SELECT id FROM admins WHERE username = ?', [process.env.ADMIN_USERNAME])
     if (rows.length === 0) {
@@ -543,9 +544,13 @@ async function seedAdmin() {
   } catch (err) { console.error('Seed error:', err.message) }
 }
 
-app.listen(PORT, async () => {
-  console.log(`Admin API running at http://localhost:${PORT}`)
-  await seedAdmin()
-})
+if (process.env.NODE_ENV !== 'production') {
+  app.listen(PORT, async () => {
+    console.log(`Admin API running at http://localhost:${PORT}`)
+    await seedAdmin()
+  })
+} else {
+  seedAdmin()
+}
 
 export default app
