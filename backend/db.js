@@ -20,7 +20,9 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: isProduction ? 1 : 10,
-  ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
+  ssl: isProduction
+    ? { minVersion: 'TLSv1.2', rejectUnauthorized: false }
+    : { minVersion: 'TLSv1.2', rejectUnauthorized: true },
 })
 
 export default pool
