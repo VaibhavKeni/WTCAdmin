@@ -12,6 +12,13 @@ import pool from './db.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// Fail fast if critical env vars are missing
+const REQUIRED_ENV = ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'JWT_SECRET']
+const missingEnv = REQUIRED_ENV.filter(k => !process.env[k])
+if (missingEnv.length > 0) {
+  console.error(`❌ Missing required env vars: ${missingEnv.join(', ')}`)
+}
+
 const app = express()
 app.set('trust proxy', 1)
 const PORT = process.env.PORT || 3002
@@ -146,6 +153,7 @@ function authMiddleware(req, res, next) {
 // -- Captcha --
 app.get('/api/captcha', captchaLimiter, (req, res) => {
   try {
+    if (!process.env.JWT_SECRET) return res.status(500).json({ status: 'error', message: 'JWT_SECRET env var is not set on server' })
     const text = generateCaptchaText()
     const captchaId = signCaptcha(text)
     const captchaImage = generateCaptchaImage(text)
