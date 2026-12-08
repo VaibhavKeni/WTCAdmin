@@ -30,6 +30,8 @@ pool.getConnection()
   })
   .catch(err => {
     console.error(`❌ DB connection failed → ${err.message}`)
+    console.error(`❌ DB config → host:${process.env.DB_HOST} port:${process.env.DB_PORT} user:${process.env.DB_USER} db:${process.env.DB_NAME}`)
+    console.error(err)
   })
 
 export default pool

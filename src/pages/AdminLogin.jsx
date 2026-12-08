@@ -137,7 +137,7 @@ export default function AdminLogin() {
         localStorage.setItem('admin_user', JSON.stringify(data.admin))
         navigate('/dashboard', { replace: true })
       } else if (res.status === 500) {
-        alert('Database connection failed. Please try again later.')
+        alert(`Server error: ${data.message}`)
         refreshCaptcha()
       } else if (data.message?.toLowerCase().includes('captcha')) {
         setCaptchaError(data.message)

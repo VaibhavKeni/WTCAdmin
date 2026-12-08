@@ -180,10 +180,8 @@ app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
     if (!admin || !match) return res.status(401).json({ status: 'error', message: 'Invalid username or password' })
     const token = jwt.sign({ id: admin.id, username: admin.username, email: admin.email }, process.env.JWT_SECRET, { expiresIn: '30m', algorithm: 'HS256' })
     res.json({ status: 'success', token, admin: { id: admin.id, username: admin.username, email: admin.email } })
-  } catch (err) { res.status(500).json({ status: 'error', message: 'Internal server error' }) }
-})
-
-app.get('/api/admin/me', authMiddleware, (req, res) => res.json({ status: 'success', admin: req.admin }))
+  } catch (err) { res.status(500).json({ status: 'error', message: err.message }) }
+}), authMiddleware, (req, res) => res.json({ status: 'success', admin: req.admin }))
 
 // -- Settings --
 app.get('/api/settings', authMiddleware, async (req, res) => {
