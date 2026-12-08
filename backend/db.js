@@ -14,13 +14,13 @@ if (!isProduction) {
 
 const pool = mysql.createPool({
   host:     process.env.DB_HOST,
-  port:     parseInt(process.env.DB_PORT || '3306'),
+  port:     parseInt(process.env.DB_PORT || '4000'),
   user:     process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: isProduction ? 1 : 10,
-  ssl: isProduction ? { rejectUnauthorized: false } : false,
+  ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
 })
 
 pool.getConnection()
