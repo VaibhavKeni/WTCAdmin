@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url'
 import path from 'path'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import crypto from 'crypto'
 import pool from './db.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -54,10 +55,26 @@ const FOLDER_RE = /^[a-zA-Z0-9_-]+$/
 const validSlug = v => typeof v === 'string' && SLUG_RE.test(v)
 const ALLOWED_SETTINGS_KEYS = ['google_drive_api_key', 'site_name', 'contact_email', 'contact_phone', 'instagram_url', 'facebook_url', 'youtube_url']
 
-const captchaStore = new Map()
+// Stateless captcha using HMAC — works on serverless (no in-memory store)
 const CAPTCHA_TTL = 5 * 60 * 1000
-const CAPTCHA_MAX_STORE = 500
-const CAPTCHA_MAX_ATTEMPTS = 3
+
+function signCaptcha(text) {
+  const expires = Date.now() + CAPTCHA_TTL
+  const payload = `${text}:${expires}`
+  const sig = crypto.createHmac('sha256', process.env.JWT_SECRET).update(payload).digest('hex')
+  return Buffer.from(JSON.stringify({ text, expires, sig })).toString('base64url')
+}
+
+function verifyCaptchaToken(token, inputText) {
+  try {
+    const { text, expires, sig } = JSON.parse(Buffer.from(token, 'base64url').toString())
+    if (Date.now() > expires) return { ok: false, reason: 'CAPTCHA expired, please refresh' }
+    const expected = crypto.createHmac('sha256', process.env.JWT_SECRET).update(`${text}:${expires}`).digest('hex')
+    if (sig !== expected) return { ok: false, reason: 'Invalid CAPTCHA token' }
+    if (text !== inputText.trim()) return { ok: false, reason: 'Invalid CAPTCHA. Please refresh and try again' }
+    return { ok: true }
+  } catch { return { ok: false, reason: 'Invalid CAPTCHA token' } }
+}
 
 function generateCaptchaText() {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -111,11 +128,6 @@ function generateCaptchaImage(text) {
   return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`
 }
 
-function cleanExpiredCaptchas() {
-  const now = Date.now()
-  for (const [id, val] of captchaStore)
-    if (val.expiresAt < now) captchaStore.delete(id)
-}
 
 function authMiddleware(req, res, next) {
   const authHeader = req.headers.authorization
@@ -133,11 +145,8 @@ function authMiddleware(req, res, next) {
 // -- Captcha --
 app.get('/api/captcha', captchaLimiter, (req, res) => {
   try {
-    cleanExpiredCaptchas()
-    if (captchaStore.size >= CAPTCHA_MAX_STORE) captchaStore.delete(captchaStore.keys().next().value)
     const text = generateCaptchaText()
-    const captchaId = Math.random().toString(36).slice(2) + Date.now().toString(36)
-    captchaStore.set(captchaId, { text, expiresAt: Date.now() + CAPTCHA_TTL, attempts: 0 })
+    const captchaId = signCaptcha(text)
     const captchaImage = generateCaptchaImage(text)
     res.json({ status: 'success', data: { captchaId, captchaImage } })
   } catch (err) {
@@ -149,16 +158,8 @@ app.get('/api/captcha', captchaLimiter, (req, res) => {
 app.post('/api/verify-captcha', captchaLimiter, (req, res) => {
   const { captchaId, captchaText } = req.body
   if (!captchaId || !captchaText) return res.status(400).json({ status: 'error', message: 'captchaId and captchaText are required' })
-  const entry = captchaStore.get(captchaId)
-  if (!entry || entry.expiresAt < Date.now()) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' }) }
-  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' }) }
-  const valid = entry.text === captchaText.trim()
-  if (!valid) {
-    entry.attempts++
-    const remaining = CAPTCHA_MAX_ATTEMPTS - entry.attempts
-    if (remaining <= 0) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' }) }
-    return res.status(400).json({ status: 'error', message: `Invalid CAPTCHA. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining` })
-  }
+  const result = verifyCaptchaToken(captchaId, captchaText)
+  if (!result.ok) return res.status(400).json({ status: 'error', message: result.reason })
   res.json({ status: 'success', data: { success: true } })
 })
 
@@ -170,15 +171,8 @@ app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
   const { username, password, captchaId, captchaText } = req.body
   if (!username || !password) return res.status(400).json({ status: 'error', message: 'Username and password are required' })
   if (!captchaId || !captchaText) return res.status(400).json({ status: 'error', message: 'CAPTCHA is required' })
-  const entry = captchaStore.get(captchaId)
-  if (!entry || entry.expiresAt < Date.now()) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'CAPTCHA expired, please refresh' }) }
-  if (entry.attempts >= CAPTCHA_MAX_ATTEMPTS) { captchaStore.delete(captchaId); return res.status(400).json({ status: 'error', message: 'Too many failed attempts, please refresh CAPTCHA' }) }
-  if (entry.text !== captchaText.trim()) {
-    entry.attempts++
-    captchaStore.delete(captchaId)
-    return res.status(400).json({ status: 'error', message: 'Invalid CAPTCHA. Please refresh and try again' })
-  }
-  captchaStore.delete(captchaId)
+  const captchaResult = verifyCaptchaToken(captchaId, captchaText)
+  if (!captchaResult.ok) return res.status(400).json({ status: 'error', message: captchaResult.reason })
   try {
     const [rows] = await pool.query('SELECT id, username, email, password FROM admins WHERE username = ?', [username.trim().slice(0, 100)])
     const admin = rows[0]
