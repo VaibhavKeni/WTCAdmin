@@ -167,6 +167,21 @@ app.post('/api/verify-captcha', captchaLimiter, (req, res) => {
 // -- Health --
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 
+// -- DB Check --
+app.post('/api/db-check', async (req, res) => {
+  const { db_user, db_password } = req.body
+  if (!db_user || !db_password) return res.status(400).json({ status: 'error', message: 'db_user and db_password are required' })
+  if (db_user !== process.env.DB_USER || db_password !== process.env.DB_PASSWORD)
+    return res.status(401).json({ status: 'error', message: 'Invalid DB credentials' })
+  try {
+    const conn = await pool.getConnection()
+    conn.release()
+    res.json({ status: 'success', message: `DB connected → ${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.DB_NAME}` })
+  } catch (err) {
+    res.status(500).json({ status: 'error', message: err.message, config: { host: process.env.DB_HOST, port: process.env.DB_PORT, user: process.env.DB_USER, db: process.env.DB_NAME } })
+  }
+})
+
 // -- Login --
 app.post('/api/loginAdmin', loginLimiter, async (req, res) => {
   const { username, password, captchaId, captchaText } = req.body
