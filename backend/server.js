@@ -77,27 +77,38 @@ function generateCaptchaText() {
 
 function rand(min, max) { return Math.random() * (max - min) + min }
 function randInt(min, max) { return Math.floor(rand(min, max)) }
-function randColor(minL = 10, maxL = 35) { return `hsl(${randInt(0, 360)},${randInt(40, 70)}%,${randInt(minL, maxL)}%)` }
 
 function generateCaptchaImage(text) {
   const W = 200, H = 60
-  const noiseLines = Array.from({ length: 12 }, () =>
-    `<line x1="${rand(0,W).toFixed(1)}" y1="${rand(0,H).toFixed(1)}" x2="${rand(0,W).toFixed(1)}" y2="${rand(0,H).toFixed(1)}" stroke="${randColor(50,80)}" stroke-width="${rand(0.5,2).toFixed(1)}" opacity="${rand(0.3,0.6).toFixed(2)}"/>`
-  ).join('')
-  const noiseDots = Array.from({ length: 120 }, () =>
-    `<circle cx="${rand(0,W).toFixed(1)}" cy="${rand(0,H).toFixed(1)}" r="${rand(0.5,2.5).toFixed(1)}" fill="${randColor(30,70)}" opacity="${rand(0.2,0.7).toFixed(2)}"/>`
-  ).join('')
-  const chars = text.split('').map((ch, i) => {
-    const x = 18 + i * 28 + rand(-3, 3)
-    const y = H / 2 + rand(-6, 6)
-    const rotate = rand(-25, 25).toFixed(1)
-    const size = randInt(20, 28)
-    const skewX = rand(-15, 15).toFixed(1)
-    const escaped = ch.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="monospace" font-size="${size}" font-weight="bold" fill="${randColor()}" transform="rotate(${rotate},${x.toFixed(1)},${y.toFixed(1)}) skewX(${skewX})" dominant-baseline="middle">${escaped}</text>`
+  const noiseLines = Array.from({ length: 12 }, () => {
+    const x1 = rand(0,W).toFixed(1), y1 = rand(0,H).toFixed(1)
+    const x2 = rand(0,W).toFixed(1), y2 = rand(0,H).toFixed(1)
+    const op = rand(0.3,0.6).toFixed(2)
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#888" stroke-width="1" opacity="${op}"/>`
   }).join('')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ede8df"/>${noiseLines}${noiseDots}<g filter="url(#b)">${chars}</g><defs><filter id="b"><feGaussianBlur stdDeviation="0.5"/></filter></defs></svg>`
-  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+  const noiseDots = Array.from({ length: 80 }, () => {
+    const cx = rand(0,W).toFixed(1), cy = rand(0,H).toFixed(1)
+    const r = rand(0.5,2).toFixed(1), op = rand(0.2,0.6).toFixed(2)
+    const g = randInt(80,160)
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="rgb(${g},${g},${g})" opacity="${op}"/>`
+  }).join('')
+  const colors = ['#1a1a2e','#16213e','#0f3460','#533483','#2b2d42','#8d1a1a','#1a4a1a']
+  const chars = text.split('').map((ch, i) => {
+    const x = (18 + i * 28 + rand(-3,3)).toFixed(1)
+    const y = (H / 2 + rand(-6,6)).toFixed(1)
+    const rotate = rand(-25,25).toFixed(1)
+    const size = randInt(20,28)
+    const color = colors[randInt(0, colors.length)]
+    const safe = ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch
+    return `<text x="${x}" y="${y}" font-size="${size}" font-weight="bold" fill="${color}" transform="rotate(${rotate},${x},${y})" dominant-baseline="middle" font-family="monospace">${safe}</text>`
+  }).join('')
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`,
+    `<rect width="${W}" height="${H}" fill="#ede8df"/>`,
+    noiseLines, noiseDots, chars,
+    `</svg>`
+  ].join('')
+  return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`
 }
 
 function cleanExpiredCaptchas() {
@@ -130,8 +141,8 @@ app.get('/api/captcha', captchaLimiter, (req, res) => {
     const captchaImage = generateCaptchaImage(text)
     res.json({ status: 'success', data: { captchaId, captchaImage } })
   } catch (err) {
-    console.error('Captcha error:', err.message)
-    res.status(500).json({ status: 'error', message: 'Internal server error' })
+    console.error('Captcha generation error:', err)
+    res.status(500).json({ status: 'error', message: err.message })
   }
 })
 
