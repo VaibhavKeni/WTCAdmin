@@ -137,7 +137,7 @@ export default function AdminLogin() {
         localStorage.setItem('admin_user', JSON.stringify(data.admin))
         navigate('/dashboard', { replace: true })
       } else if (res.status === 500) {
-        alert(`Server error: ${data.message}`)
+        alert(`Server error: ${data.message}${data.code ? ' (code: ' + data.code + ')' : ''}\n\nThis is likely a database connection issue. Please try again later.`)
         refreshCaptcha()
       } else if (data.message?.toLowerCase().includes('captcha')) {
         setCaptchaError(data.message)
